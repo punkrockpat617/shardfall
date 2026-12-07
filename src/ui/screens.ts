@@ -115,12 +115,33 @@ export class Screens {
     choices: { def: UpgradeDef; level: number }[],
     onPick: (index: number) => void,
   ): void {
+    // Absolute last resort: never render a level-up screen with nothing
+    // tappable. `rollChoices` tops up with repeatables, so this should be
+    // unreachable, but a dead screen used to freeze the whole run.
+    if (choices.length === 0) {
+      this.el.innerHTML = `
+        <div class="panel">
+          <div class="eyebrow">Level up</div>
+          <h2>Nothing left to learn</h2>
+          <p class="lead">You have taken every upgrade. Back to the fight.</p>
+          <button class="btn primary" id="s-continue">CONTINUE</button>
+        </div>`;
+      this.open(true);
+      this.el.querySelector('#s-continue')!.addEventListener('click', () => {
+        this.hide();
+        onPick(-1);
+      });
+      return;
+    }
+
     const cards = choices
       .map((c, i) => {
-        const pips = Array.from(
-          { length: c.def.max },
-          (_, p) => `<i class="pip${p < c.level ? ' on' : ''}"></i>`,
-        ).join('');
+        const pips = c.def.repeatable
+          ? '<span class="rep">∞ repeatable</span>'
+          : Array.from(
+              { length: c.def.max },
+              (_, p) => `<i class="pip${p < c.level ? ' on' : ''}"></i>`,
+            ).join('');
         return `
           <button class="card" data-index="${i}">
             <span class="kbd">${i + 1}</span>
@@ -198,6 +219,24 @@ export class Screens {
     this.open(true);
     this.el.querySelector('#s-retry')!.addEventListener('click', onRetry);
     this.el.querySelector('#s-menu')!.addEventListener('click', onMenu);
+  }
+
+  /**
+   * Shown if an unexpected error escapes the game loop. Without this the tab
+   * just sits there looking frozen, which is exactly how the old level-up
+   * soft-lock felt.
+   */
+  showFatal(message: string, onReload: () => void): void {
+    this.el.innerHTML = `
+      <div class="panel">
+        <div class="eyebrow">Something broke</div>
+        <h2>That was not supposed to happen</h2>
+        <p class="lead">${message} Reloading starts a fresh run — your cores are safe.</p>
+        <button class="btn primary" id="s-reload">RELOAD</button>
+      </div>`;
+
+    this.open(true);
+    this.el.querySelector('#s-reload')!.addEventListener('click', onReload);
   }
 
   private open(dim: boolean): void {

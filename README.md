@@ -105,6 +105,7 @@ src/
 | Make the boss easier/harder | `BOSS.hp`, `BOSS.slamRadius`, `BOSS.telegraph` in `config.ts` |
 | Move the boss earlier/later | `BOSS.at` in `config.ts` (seconds into the run) |
 | Add an upgrade | add an entry to `UPGRADES` in `upgrades.ts` |
+| Change the endless late-run picks | `FALLBACK_UPGRADES` in `upgrades.ts` |
 | Add an enemy | add to `ENEMY_DEFS` in `enemies.ts`, then include its index in `pickEnemyType` |
 | Change shop prices/effects | `META_UPGRADES` in `core/save.ts` and `applyMeta()` in `game.ts` |
 

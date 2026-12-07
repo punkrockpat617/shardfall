@@ -269,12 +269,13 @@ body {
   position: absolute;
   inset: 0;
   display: none;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: calc(18px + var(--safe-t)) calc(18px + var(--safe-r)) calc(18px + var(--safe-b))
     calc(18px + var(--safe-l));
   z-index: 20;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 #overlay.open {
@@ -555,6 +556,42 @@ p.lead {
 .card .cpips .pip {
   width: 16px;
   height: 4px;
+}
+
+.card .cpips .rep {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  text-transform: uppercase;
+}
+
+/* Short screens (phones in landscape): keep every card reachable. */
+@media (max-height: 560px) {
+  .panel {
+    padding: 14px 16px;
+  }
+
+  h2 {
+    margin-top: 2px;
+    font-size: 19px;
+  }
+
+  .cards {
+    gap: 7px;
+    margin-top: 10px;
+  }
+
+  .card {
+    padding: 11px 12px 10px;
+  }
+
+  .card .cdesc {
+    min-height: 0;
+  }
+
+  .card .cpips {
+    margin-top: 7px;
+  }
 }
 
 /* ------------------------------------------------------------- banner */

@@ -12,14 +12,25 @@ class Sfx {
   muted = false;
 
   unlock(): void {
+    // A phone can close the audio context under memory pressure. If that
+    // happened, build a fresh one instead of throwing on every sound.
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.ctx = null;
+      this.master = null;
+    }
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
       return;
     }
     const Ctor =
       window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
-    const ctx = new Ctor();
+    let ctx: AudioContext;
+    try {
+      ctx = new Ctor();
+    } catch {
+      return; // audio is optional; silence beats a crash
+    }
     const master = ctx.createGain();
     master.gain.value = this.muted ? 0 : 0.5;
     master.connect(ctx.destination);
@@ -29,8 +40,12 @@ class Sfx {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+    try {
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+      }
+    } catch {
+      // ignored on purpose
     }
   }
 
@@ -44,49 +59,62 @@ class Sfx {
   ): void {
     const ctx = this.ctx;
     const master = this.master;
-    if (!ctx || !master || this.muted) return;
-    const t0 = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(20, freq), t0);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(gain).connect(master);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
+    if (!ctx || !master || this.muted || ctx.state === 'closed') return;
+    try {
+      const t0 = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain).connect(master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    } catch {
+      // Audio is cosmetic: never let it break the game loop.
+    }
   }
 
   private noise(dur: number, vol: number, cutoff: number, delay = 0): void {
     const ctx = this.ctx;
     const master = this.master;
-    if (!ctx || !master || this.muted) return;
-    const t0 = ctx.currentTime + delay;
-    const length = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    if (!ctx || !master || this.muted || ctx.state === 'closed') return;
+    try {
+      const t0 = ctx.currentTime + delay;
+      const length = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
 
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = cutoff;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, t0);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(filter).connect(gain).connect(master);
-    src.start(t0);
-    src.stop(t0 + dur + 0.02);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = cutoff;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(vol, t0);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(filter).connect(gain).connect(master);
+      src.start(t0);
+      src.stop(t0 + dur + 0.02);
+    } catch {
+      // ignored on purpose
+    }
   }
 
   shoot(): void {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    if (now - this.lastShoot < 0.035) return; // avoid clipping at high fire rates
-    this.lastShoot = now;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    try {
+      const now = ctx.currentTime;
+      if (now - this.lastShoot < 0.035) return; // avoid clipping at high fire rates
+      this.lastShoot = now;
+    } catch {
+      return;
+    }
     this.tone(760, 360, 0.07, 'square', 0.045);
   }
 

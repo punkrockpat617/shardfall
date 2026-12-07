@@ -120,10 +120,28 @@ export class Game {
       const now = performance.now();
       const dt = Math.min((now - this.lastTime) / 1000, 1 / 30);
       this.lastTime = now;
-      this.update(dt);
-      this.renderer.render(this.scene, this.camera);
+      try {
+        this.update(dt);
+        this.renderer.render(this.scene, this.camera);
+      } catch (err) {
+        // One bad frame must not silently kill the run. Surface it instead of
+        // leaving the player staring at a frozen screen.
+        this.onFrameError(err);
+      }
     };
     loop();
+  }
+
+  private frameErrorShown = false;
+
+  private onFrameError(err: unknown): void {
+    console.error('Shardfall frame error:', err);
+    if (this.frameErrorShown) return;
+    this.frameErrorShown = true;
+    this.screens.showFatal(
+      'A frame failed while the game was running.',
+      () => window.location.reload(),
+    );
   }
 
   // ------------------------------------------------------------- loop
@@ -672,19 +690,28 @@ export class Game {
     this.state = 'levelup';
     this.input.enabled = false;
     this.input.clear();
+
+    this.currentChoices = rollChoices(this.upgLevels, Math.random);
+
+    // Draw the card screen FIRST. Sound and particles are decoration: if a
+    // phone's audio context misbehaves, a thrown exception here used to abort
+    // this method and leave the run stuck on an empty level-up forever.
+    this.screens.showLevelUp(this.currentChoices, (index) => this.pickUpgrade(index));
+
+    if (this.currentChoices.length === 0) return;
     sfx.levelUp();
     this.fx.ring(this.player.x, this.player.z, 0xff4fd8, 0.6, 4.5, 0.6);
     this.fx.burst(this.player.x, 1.2, this.player.z, 0xffc94a, 14, 6);
-
-    this.currentChoices = rollChoices(this.upgLevels, Math.random);
-    this.screens.showLevelUp(this.currentChoices, (index) => this.pickUpgrade(index));
   }
 
   private pickUpgrade(index: number): void {
     const choice = this.currentChoices[index];
     if (!choice) {
-      this.state = 'playing';
-      this.input.enabled = true;
+      // No card (or the safety CONTINUE button was tapped): never leave the
+      // run waiting for a choice that no longer exists.
+      this.currentChoices = [];
+      this.pendingLevels = 0;
+      this.resumeAfterLevelUp();
       return;
     }
 
@@ -703,10 +730,14 @@ export class Game {
     if (this.pendingLevels > 0) {
       this.openLevelUp();
     } else {
-      this.state = 'playing';
-      this.input.enabled = true;
-      this.input.clear();
+      this.resumeAfterLevelUp();
     }
+  }
+
+  private resumeAfterLevelUp(): void {
+    this.state = 'playing';
+    this.input.enabled = true;
+    this.input.clear();
   }
 
   // ---------------------------------------------------------- menus
