@@ -1,0 +1,685 @@
+import * as THREE from 'three';
+import { ARENA, CAMERA, PLAYER, PULSE, RUN_SECONDS, SPAWN, WEAPON, XP } from './config';
+import { sfx } from './core/audio';
+import { Fx } from './core/fx';
+import { Input } from './core/input';
+import { loadSave, META_UPGRADES, type MetaKey, type SaveData, writeSave } from './core/save';
+import { Enemies, ENEMY_DEFS, type Enemy } from './entities/enemies';
+import { Gems } from './entities/gems';
+import { Player } from './entities/player';
+import { Projectiles } from './entities/projectiles';
+import { Hud } from './ui/hud';
+import { Screens } from './ui/screens';
+import { baseStats, rollChoices, type RunStats, type UpgradeDef } from './upgrades';
+import { World } from './world';
+
+type State = 'title' | 'playing' | 'levelup' | 'paused' | 'over';
+
+/**
+ * The conductor. Holds the render loop, the run state machine, and wires
+ * entities together. Game rules that involve more than one entity live here.
+ */
+export class Game {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private lastTime = 0;
+
+  private world: World;
+  private fx: Fx;
+  private player: Player;
+  private enemies: Enemies;
+  private pProj: Projectiles;
+  private eProj: Projectiles;
+  private gems: Gems;
+  private hud = new Hud();
+  private screens = new Screens();
+  private input: Input;
+
+  private app = document.getElementById('app')!;
+  private save: SaveData = loadSave();
+  private state: State = 'title';
+
+  // --- run state ---
+  private stats: RunStats = baseStats();
+  private upgLevels: Record<string, number> = {};
+  private currentChoices: { def: UpgradeDef; level: number }[] = [];
+  private time = 0;
+  private kills = 0;
+  private level = 1;
+  private xp = 0;
+  private xpNext = XP.next(1);
+  private pendingLevels = 0;
+  private fireT = 0;
+  private pulseT = 0;
+  private spawnT = 0;
+  private packT = SPAWN.packEvery;
+  private midShown = false;
+  private finalShown = false;
+
+  // --- camera ---
+  private camDist = 25;
+  private camTarget = new THREE.Vector3(0, 1.2, 0);
+  private tmpVec = new THREE.Vector3();
+  private orbit = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    this.camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.5, 240);
+    this.world = new World(this.scene);
+    this.fx = new Fx(this.scene);
+    this.player = new Player(this.scene);
+    this.enemies = new Enemies(this.scene);
+    this.pProj = new Projectiles(this.scene, 0x9df7ff, 0.16);
+    this.eProj = new Projectiles(this.scene, 0xff4fd8, 0.26, 200);
+    this.gems = new Gems(this.scene);
+
+    this.enemies.onDeath = (e) => this.onEnemyDeath(e);
+    this.enemies.onContact = (dmg) => this.onPlayerHit(dmg);
+    this.enemies.onSpit = (x, z, dx, dz, dmg) => this.onSpit(x, z, dx, dz, dmg);
+
+    this.input = new Input(this.app);
+    this.input.onPause = () => this.onPausePressed();
+    this.input.onMute = () => this.toggleSound();
+
+    sfx.setMuted(this.save.muted);
+    this.player.group.visible = false;
+
+    window.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.state === 'playing') this.pause();
+    });
+
+    this.resize();
+    this.openTitle();
+  }
+
+  start(): void {
+    this.lastTime = performance.now();
+    const loop = (): void => {
+      requestAnimationFrame(loop);
+      const now = performance.now();
+      const dt = Math.min((now - this.lastTime) / 1000, 1 / 30);
+      this.lastTime = now;
+      this.update(dt);
+      this.renderer.render(this.scene, this.camera);
+    };
+    loop();
+  }
+
+  // ------------------------------------------------------------- loop
+
+  private update(dt: number): void {
+    this.world.update(dt);
+
+    if (this.state === 'playing') {
+      this.simulate(dt);
+    } else if (this.state === 'title') {
+      this.fx.update(dt);
+    }
+
+    this.updateCamera(dt);
+  }
+
+  private simulate(dt: number): void {
+    this.time += dt;
+
+    this.player.update(dt, this.input.move());
+    this.updateWeapons(dt);
+    this.updateSpawn(dt);
+    this.enemies.update(
+      dt,
+      this.player.x,
+      this.player.z,
+      this.player.radius,
+      this.enemySpeedScale(),
+    );
+    this.updateProjectiles(dt);
+
+    this.gems.update(dt, this.player.x, this.player.z, this.player.pickupRadius, (v) =>
+      this.collectXp(v),
+    );
+    this.fx.update(dt);
+
+    this.enemies.sync();
+    this.pProj.sync(this.time);
+    this.eProj.sync(this.time);
+    this.gems.sync();
+
+    this.hud.setHp(this.player.hp, this.player.maxHp);
+    this.hud.setTimer(this.time);
+    this.hud.setXp(this.level, this.xp / this.xpNext);
+    this.hud.setKills(this.kills);
+
+    if (!this.midShown && this.time >= RUN_SECONDS / 2) {
+      this.midShown = true;
+      this.screens.banner('HALFWAY');
+    }
+    if (!this.finalShown && this.time >= RUN_SECONDS - 60) {
+      this.finalShown = true;
+      this.screens.banner('FINAL MINUTE');
+    }
+
+    if (this.player.hp <= 0) {
+      this.endRun(false);
+    } else if (this.time >= RUN_SECONDS) {
+      this.endRun(true);
+    }
+  }
+
+  // ------------------------------------------------------------ setup
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h, false);
+
+    const aspect = w / Math.max(1, h);
+    this.camera.aspect = aspect;
+
+    const tan = Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2));
+    const distV = CAMERA.halfHeight / tan;
+    const distH = CAMERA.halfWidth / (tan * aspect);
+    let dist = Math.max(distV, distH);
+    if (aspect < 1.2) {
+      // portrait phones: pull back a little so enemies don't appear on top of you
+      dist = distV * (1 + (1.2 - aspect) * 0.9);
+    }
+    this.camDist = Math.min(CAMERA.maxDistance, dist);
+    this.camera.updateProjectionMatrix();
+
+    // keep the arena readable when the camera pulls back on tall screens
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.Fog) {
+      fog.near = this.camDist + 8;
+      fog.far = this.camDist + 52;
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    if (this.state === 'title') {
+      this.orbit += dt * 0.09;
+      this.camera.position.set(Math.sin(this.orbit) * 27, 17, Math.cos(this.orbit) * 27);
+      this.camera.lookAt(0, 0.5, 0);
+      return;
+    }
+
+    this.tmpVec.set(this.player.x, 1.1, this.player.z);
+    this.camTarget.lerp(this.tmpVec, 1 - Math.exp(-dt * CAMERA.followSpeed));
+
+    const el = THREE.MathUtils.degToRad(CAMERA.elevationDeg);
+    const oy = Math.sin(el) * this.camDist;
+    const oz = Math.cos(el) * this.camDist;
+    this.camera.position.set(this.camTarget.x, oy, this.camTarget.z + oz);
+    this.camera.lookAt(this.camTarget.x, 0.7, this.camTarget.z);
+
+    if (this.state === 'playing' && this.fx.shake > 0.001) {
+      const s = this.fx.shake * 0.5;
+      this.camera.position.x += (Math.random() - 0.5) * s;
+      this.camera.position.y += (Math.random() - 0.5) * s;
+      this.camera.position.z += (Math.random() - 0.5) * s;
+    }
+  }
+
+  // ------------------------------------------------------------- run
+
+  private startRun(): void {
+    sfx.unlock();
+
+    this.stats = baseStats();
+    this.applyMeta();
+    this.upgLevels = {};
+    this.currentChoices = [];
+    this.time = 0;
+    this.kills = 0;
+    this.level = 1;
+    this.xp = 0;
+    this.xpNext = XP.next(1);
+    this.pendingLevels = 0;
+    this.fireT = 0;
+    this.pulseT = PULSE.interval * 0.6;
+    this.spawnT = 0.7;
+    this.packT = SPAWN.packEvery;
+    this.midShown = false;
+    this.finalShown = false;
+
+    this.enemies.clear();
+    this.pProj.clear();
+    this.eProj.clear();
+    this.gems.clear();
+    this.fx.clear();
+
+    this.player.maxHp = this.stats.maxHp;
+    this.player.reset();
+    this.syncPlayerStats();
+    this.player.group.visible = true;
+
+    this.camTarget.set(0, 1.1, 0);
+    this.hud.reset();
+    this.hud.show();
+    this.screens.hide();
+    this.input.enabled = true;
+    this.input.clear();
+    this.state = 'playing';
+    this.screens.banner('SURVIVE', 1500);
+  }
+
+  private applyMeta(): void {
+    const m = this.save.meta;
+    this.stats.damageMult += 0.06 * m.might;
+    this.stats.maxHp += 12 * m.vigor;
+    this.stats.speedMult += 0.03 * m.stride;
+    this.stats.xpMult += 0.1 * m.fortune;
+  }
+
+  private syncPlayerStats(): void {
+    this.player.speed = PLAYER.speed * this.stats.speedMult;
+    this.player.pickupRadius = PLAYER.pickupRadius * this.stats.pickupMult;
+    this.player.regen = this.stats.regen;
+  }
+
+  private endRun(won: boolean): void {
+    if (this.state === 'over') return;
+    this.state = 'over';
+    this.input.enabled = false;
+    this.input.clear();
+
+    const cores = Math.floor(this.kills / 4) + Math.floor(this.time / 6) + (won ? 60 : 0);
+    const prevTime = this.save.best.time;
+    const prevKills = this.save.best.kills;
+    const newBestTime = this.time > prevTime;
+    const newBestKills = this.kills > prevKills;
+
+    this.save.cores += cores;
+    this.save.best.time = Math.max(prevTime, this.time);
+    this.save.best.kills = Math.max(prevKills, this.kills);
+    this.save.best.level = Math.max(this.save.best.level, this.level);
+    this.save.best.runs += 1;
+    if (won) this.save.best.wins += 1;
+    writeSave(this.save);
+
+    this.hud.hide();
+    this.fx.addShake(0.9);
+    if (won) sfx.victory();
+    else sfx.dead();
+
+    this.screens.showResult(
+      {
+        won,
+        time: this.time,
+        kills: this.kills,
+        level: this.level,
+        cores,
+        newBestTime,
+        newBestKills,
+      },
+      () => this.startRun(),
+      () => this.openTitle(),
+    );
+  }
+
+  // -------------------------------------------------------- weapons
+
+  private updateWeapons(dt: number): void {
+    this.fireT -= dt;
+    if (this.fireT <= 0) {
+      const target = this.nearestEnemy(WEAPON.range);
+      if (target) {
+        this.fireVolley(target);
+        this.fireT = Math.max(0.1, WEAPON.interval * this.stats.fireIntervalMult);
+      } else {
+        this.fireT = 0.08;
+      }
+    }
+
+    this.pulseT -= dt;
+    if (this.pulseT <= 0) {
+      this.doPulse();
+      this.pulseT = PULSE.interval;
+    }
+  }
+
+  private nearestEnemy(range: number): Enemy | null {
+    let best: Enemy | null = null;
+    let bestD = range * range;
+    for (const e of this.enemies.list) {
+      if (!e.alive) continue;
+      const dx = e.x - this.player.x;
+      const dz = e.z - this.player.z;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private fireVolley(target: Enemy): void {
+    const baseAngle = Math.atan2(target.z - this.player.z, target.x - this.player.x);
+    const count = this.stats.projectiles;
+    const damage = WEAPON.damage * this.stats.damageMult;
+
+    for (let i = 0; i < count; i++) {
+      const offset = count === 1 ? 0 : (i - (count - 1) / 2) * WEAPON.spread;
+      const angle = baseAngle + offset;
+      this.pProj.spawn(
+        this.player.x,
+        1.0,
+        this.player.z,
+        Math.cos(angle) * WEAPON.speed,
+        0,
+        Math.sin(angle) * WEAPON.speed,
+        damage,
+        this.stats.pierce,
+        WEAPON.life,
+      );
+    }
+
+    sfx.shoot();
+    this.fx.burst(this.player.x, 1.1, this.player.z, 0x9df7ff, 2, 3);
+  }
+
+  private doPulse(): void {
+    const radius = PULSE.radius * this.stats.pulseRadiusMult;
+    const damage = PULSE.damage * this.stats.pulseDamageMult;
+    const rr = radius * radius;
+
+    for (const e of this.enemies.list) {
+      if (!e.alive) continue;
+      const dx = e.x - this.player.x;
+      const dz = e.z - this.player.z;
+      if (dx * dx + dz * dz <= rr + e.radius * e.radius) {
+        this.enemies.hit(e, damage, dx * 0.8, dz * 0.8);
+      }
+    }
+
+    this.fx.ring(this.player.x, this.player.z, 0x2ee6ff, 0.5, radius, 0.42);
+    sfx.pulse();
+  }
+
+  private updateProjectiles(dt: number): void {
+    this.pProj.update(dt, (p) => {
+      for (const e of this.enemies.list) {
+        if (!e.alive) continue;
+        const dx = e.x - p.x;
+        const dz = e.z - p.z;
+        const rr = e.radius + 0.34;
+        if (dx * dx + dz * dz > rr * rr) continue;
+        if (p.hits.includes(e.id)) continue;
+
+        p.hits.push(e.id);
+        const died = this.enemies.hit(e, p.damage, p.vx * 0.03, p.vz * 0.03);
+        this.fx.burst(p.x, p.y, p.z, died ? 0xffd27a : 0xbdf6ff, died ? 7 : 3, 5);
+        sfx.hit();
+
+        if (p.pierce > 0) {
+          p.pierce -= 1;
+          return false;
+        }
+        return true;
+      }
+      return false;
+    });
+
+    this.eProj.update(dt, (p) => {
+      const dx = this.player.x - p.x;
+      const dz = this.player.z - p.z;
+      const rr = this.player.radius + 0.3;
+      if (dx * dx + dz * dz <= rr * rr) {
+        this.onPlayerHit(p.damage);
+        this.fx.burst(p.x, p.y, p.z, 0xff4fd8, 5, 4);
+        return true;
+      }
+      return false;
+    });
+  }
+
+  // ---------------------------------------------------------- enemies
+
+  private enemySpeedScale(): number {
+    return 1 + 0.18 * Math.min(1, this.time / RUN_SECONDS);
+  }
+
+  private hpScale(): number {
+    return 1 + 1.0 * Math.min(1, this.time / RUN_SECONDS);
+  }
+
+  private dmgScale(): number {
+    return 1 + 0.5 * Math.min(1, this.time / RUN_SECONDS);
+  }
+
+  private updateSpawn(dt: number): void {
+    this.packT -= dt;
+    if (this.packT <= 0) {
+      this.packT = SPAWN.packEvery;
+      for (let i = 0; i < SPAWN.packSize; i++) this.spawnEnemy(1);
+      this.screens.banner('SWARM', 900);
+    }
+
+    this.spawnT -= dt;
+    if (this.spawnT > 0) return;
+    if (this.enemies.list.length >= SPAWN.maxAlive) {
+      this.spawnT = 0.35;
+      return;
+    }
+
+    const progress = Math.min(1, this.time / RUN_SECONDS);
+    this.spawnT = 0.5 - 0.32 * progress;
+
+    const batch = 1 + Math.floor(progress * 2.99);
+    for (let i = 0; i < batch; i++) {
+      this.spawnEnemy(this.pickEnemyType(this.time));
+    }
+  }
+
+  private pickEnemyType(t: number): number {
+    let table: [number, number][];
+    if (t < 45) table = [[0, 1]];
+    else if (t < 150) table = [[0, 3], [1, 2]];
+    else if (t < 300) table = [[0, 4], [1, 3], [2, 1]];
+    else if (t < 450) table = [[0, 4], [1, 3], [2, 2], [3, 1]];
+    else table = [[0, 3], [1, 4], [2, 3], [3, 2]];
+
+    let total = 0;
+    for (const [, w] of table) total += w;
+    let roll = Math.random() * total;
+    for (const [type, w] of table) {
+      roll -= w;
+      if (roll <= 0) return type;
+    }
+    return 0;
+  }
+
+  private spawnEnemy(type: number): void {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = ARENA.spawnMin + Math.random() * (ARENA.spawnMax - ARENA.spawnMin);
+    let x = this.player.x + Math.cos(angle) * dist;
+    let z = this.player.z + Math.sin(angle) * dist;
+
+    const d = Math.hypot(x, z);
+    if (d > ARENA.spawnClamp) {
+      x = (x / d) * ARENA.spawnClamp;
+      z = (z / d) * ARENA.spawnClamp;
+    }
+
+    this.enemies.spawn(type, x, z, this.hpScale(), this.dmgScale());
+  }
+
+  private onEnemyDeath(e: Enemy): void {
+    this.kills += 1;
+    this.gems.spawn(e.x, e.z, e.xp);
+    this.fx.burst(e.x, 0.8, e.z, e.color, e.kind === 'brute' ? 14 : 7, e.kind === 'brute' ? 8 : 5);
+    if (e.kind === 'brute') this.fx.addShake(0.35);
+    sfx.kill();
+    if (this.stats.healOnKill > 0) this.player.heal(this.stats.healOnKill);
+
+    const def = ENEMY_DEFS[e.type];
+    if (def.kind === 'brute') this.fx.ring(e.x, e.z, 0xff8a3d, 0.4, 2.2, 0.4);
+  }
+
+  // ----------------------------------------------------------- damage
+
+  private onPlayerHit(damage: number): void {
+    if (this.state !== 'playing') return;
+    if (!this.player.takeDamage(damage)) return;
+    sfx.hurt();
+    this.hud.hurtFlash();
+    this.fx.addShake(0.45);
+    this.fx.burst(this.player.x, 1, this.player.z, 0xff5a6e, 8, 5);
+  }
+
+  private onSpit(x: number, z: number, dx: number, dz: number, damage: number): void {
+    this.eProj.spawn(x, 0.9, z, dx * 11, 0, dz * 11, damage, 0, 3);
+    this.fx.burst(x, 1, z, 0xb06bff, 3, 2);
+  }
+
+  // ------------------------------------------------------------ xp
+
+  private collectXp(value: number): void {
+    this.xp += value * this.stats.xpMult;
+    sfx.pickup();
+
+    let leveled = false;
+    while (this.xp >= this.xpNext) {
+      this.xp -= this.xpNext;
+      this.level += 1;
+      this.xpNext = XP.next(this.level);
+      this.pendingLevels += 1;
+      leveled = true;
+    }
+
+    if (leveled && this.state === 'playing') this.openLevelUp();
+  }
+
+  private openLevelUp(): void {
+    this.state = 'levelup';
+    this.input.enabled = false;
+    this.input.clear();
+    sfx.levelUp();
+    this.fx.ring(this.player.x, this.player.z, 0xff4fd8, 0.6, 4.5, 0.6);
+    this.fx.burst(this.player.x, 1.2, this.player.z, 0xffc94a, 14, 6);
+
+    this.currentChoices = rollChoices(this.upgLevels, Math.random);
+    this.screens.showLevelUp(this.currentChoices, (index) => this.pickUpgrade(index));
+  }
+
+  private pickUpgrade(index: number): void {
+    const choice = this.currentChoices[index];
+    if (!choice) {
+      this.state = 'playing';
+      this.input.enabled = true;
+      return;
+    }
+
+    const beforeMax = this.stats.maxHp;
+    this.upgLevels[choice.def.id] = (this.upgLevels[choice.def.id] ?? 0) + 1;
+    choice.def.apply(this.stats);
+
+    const gainedHp = this.stats.maxHp - beforeMax;
+    this.player.maxHp = this.stats.maxHp;
+    if (gainedHp > 0) this.player.heal(gainedHp);
+    this.syncPlayerStats();
+
+    this.pendingLevels = Math.max(0, this.pendingLevels - 1);
+    sfx.ui();
+
+    if (this.pendingLevels > 0) {
+      this.openLevelUp();
+    } else {
+      this.state = 'playing';
+      this.input.enabled = true;
+      this.input.clear();
+    }
+  }
+
+  // ---------------------------------------------------------- menus
+
+  private metaView() {
+    return {
+      cores: this.save.cores,
+      meta: this.save.meta,
+      best: this.save.best,
+      muted: this.save.muted,
+    };
+  }
+
+  private openTitle(): void {
+    this.state = 'title';
+    this.input.enabled = false;
+    this.input.clear();
+    this.hud.hide();
+    this.player.group.visible = false;
+    this.enemies.clear();
+    this.pProj.clear();
+    this.eProj.clear();
+    this.gems.clear();
+    this.fx.clear();
+
+    this.screens.showTitle(this.metaView(), {
+      onPlay: () => this.startRun(),
+      onBuy: (key: MetaKey) => this.buyMeta(key),
+      onToggleSound: () => this.toggleSound(),
+    });
+  }
+
+  private buyMeta(key: MetaKey): void {
+    const up = META_UPGRADES.find((u) => u.key === key);
+    if (!up) return;
+    const level = this.save.meta[key];
+    if (level >= up.max) return;
+    const cost = up.cost(level);
+    if (this.save.cores < cost) return;
+
+    this.save.cores -= cost;
+    this.save.meta[key] = level + 1;
+    writeSave(this.save);
+    sfx.unlock();
+    sfx.ui();
+    this.openTitle();
+  }
+
+  private toggleSound(): void {
+    this.save.muted = !this.save.muted;
+    sfx.setMuted(this.save.muted);
+    writeSave(this.save);
+    if (this.state === 'title') this.openTitle();
+  }
+
+  private pause(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.input.enabled = false;
+    this.input.clear();
+    this.screens.showPause(
+      this.time,
+      this.kills,
+      () => this.resume(),
+      () => this.openTitle(),
+    );
+    sfx.ui();
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.input.enabled = true;
+    this.input.clear();
+    this.screens.hide();
+  }
+
+  private onPausePressed(): void {
+    if (this.state === 'playing') this.pause();
+    else if (this.state === 'paused') this.resume();
+  }
+}
