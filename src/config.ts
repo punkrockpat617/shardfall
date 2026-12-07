@@ -53,6 +53,26 @@ export const SPAWN = {
   packSize: 6,
 };
 
+/**
+ * The Warden: one boss per run, at 9:00. It chases slowly and every few
+ * seconds plants a ring on the floor that detonates. Step out of the ring.
+ */
+export const BOSS = {
+  at: 540, // seconds into the run (9:00)
+  warn: 30, // "incoming" banner this many seconds before it spawns
+  hp: 1700, // tuned so a mid-run build kills it in 12-20 seconds
+  speed: 2.5,
+  damage: 20,
+  radius: 2.0,
+  xp: 6, // per gem it drops (16 gems)
+  gems: 16,
+  slamRadius: 6.8,
+  telegraph: 1.25, // seconds of warning before a slam lands
+  cooldown: 4.4, // seconds between slams
+  recovery: 0.55, // frozen after a slam before it moves again
+  enrageAt: 0.45, // fraction of HP where it speeds up
+};
+
 export const XP = {
   // xp needed to go from `level` to `level + 1`
   next: (level: number) => Math.floor(4 + level * 3.5),

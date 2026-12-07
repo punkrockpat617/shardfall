@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BOSS } from '../config';
 
 /**
  * Enemies are rendered with InstancedMesh: one draw call per enemy type,
@@ -7,7 +8,7 @@ import * as THREE from 'three';
  * that data every frame.
  */
 
-export type EnemyKind = 'grunt' | 'swarm' | 'brute' | 'spitter';
+export type EnemyKind = 'grunt' | 'swarm' | 'brute' | 'spitter' | 'boss';
 
 export interface EnemyDef {
   key: string;
@@ -22,7 +23,7 @@ export interface EnemyDef {
   color: number;
   attackCd: number;
   spin: number;
-  shape: 'ico' | 'oct' | 'dodeca' | 'cone';
+  shape: 'ico' | 'oct' | 'dodeca' | 'cone' | 'boss';
 }
 
 export const ENEMY_DEFS: EnemyDef[] = [
@@ -45,6 +46,11 @@ export const ENEMY_DEFS: EnemyDef[] = [
     key: 'spitter', kind: 'spitter', hp: 26, speed: 3.0, damage: 11, xp: 3,
     radius: 0.5, scale: 0.95, yBase: 0.52, color: 0xb06bff, attackCd: 2.4,
     spin: 1.0, shape: 'cone',
+  },
+  {
+    key: 'boss', kind: 'boss', hp: BOSS.hp, speed: BOSS.speed, damage: BOSS.damage,
+    xp: BOSS.xp, radius: BOSS.radius, scale: 3.2, yBase: 2.05, color: 0xffc94a,
+    attackCd: 1.7, spin: 0.35, shape: 'boss',
   },
 ];
 
@@ -70,6 +76,9 @@ export interface Enemy {
   attackT: number;
   kx: number;
   kz: number;
+  /** boss only: 0 = chase, 1 = winding up a slam, 2 = recovering */
+  bossPhase: number;
+  bossT: number;
 }
 
 const CAPACITY = 200;
@@ -85,6 +94,8 @@ function geometryFor(shape: EnemyDef['shape']): THREE.BufferGeometry {
       return new THREE.DodecahedronGeometry(0.62, 0);
     case 'cone':
       return new THREE.ConeGeometry(0.45, 1.1, 6);
+    case 'boss':
+      return new THREE.IcosahedronGeometry(0.62, 1);
   }
 }
 
@@ -93,6 +104,10 @@ export class Enemies {
   onDeath?: (e: Enemy) => void;
   onContact?: (damage: number) => void;
   onSpit?: (x: number, z: number, dx: number, dz: number, damage: number) => void;
+  /** boss ground slam just landed */
+  onSlam?: (x: number, z: number, radius: number, damage: number) => void;
+  /** boss is winding up; draw a warning ring for `dur` seconds */
+  onTelegraph?: (x: number, z: number, radius: number, dur: number) => void;
 
   private meshes: THREE.InstancedMesh[] = [];
   private dummy = new THREE.Object3D();
@@ -155,6 +170,8 @@ export class Enemies {
       attackT: Math.random() * 0.4,
       kx: 0,
       kz: 0,
+      bossPhase: 0,
+      bossT: def.kind === 'boss' ? 2.5 : 0,
     });
   }
 
@@ -201,9 +218,43 @@ export class Enemies {
         const l = Math.hypot(mx, mz) || 1;
         mx /= l;
         mz /= l;
+      } else if (e.kind === 'boss') {
+        // The Warden: slow chase, then a telegraphed ground slam.
+        const enraged = e.hp < e.maxHp * BOSS.enrageAt;
+
+        if (e.bossPhase === 1) {
+          // winding up: frozen in place, ring already drawn
+          mx = 0;
+          mz = 0;
+          e.bossT -= dt;
+          if (e.bossT <= 0) {
+            e.bossPhase = 2;
+            e.bossT = BOSS.recovery;
+            this.onSlam?.(e.x, e.z, BOSS.slamRadius, e.damage);
+          }
+        } else if (e.bossPhase === 2) {
+          e.bossT -= dt;
+          if (e.bossT <= 0) {
+            e.bossPhase = 0;
+            e.bossT = BOSS.cooldown * (enraged ? 0.6 : 1);
+          }
+        } else {
+          e.bossT -= dt;
+          if (e.bossT <= 0 && dist < 16) {
+            e.bossPhase = 1;
+            const wind = BOSS.telegraph * (enraged ? 0.78 : 1);
+            e.bossT = wind;
+            this.onTelegraph?.(e.x, e.z, BOSS.slamRadius, wind);
+          }
+          if (dist < 5.2) {
+            mx *= 0.12;
+            mz *= 0.12;
+          }
+        }
       }
 
-      const speed = e.speed * speedScale;
+      const enragedSpeed = e.kind === 'boss' && e.hp < e.maxHp * BOSS.enrageAt ? 1.35 : 1;
+      const speed = e.speed * speedScale * enragedSpeed;
       e.x += (mx * speed + e.kx) * dt;
       e.z += (mz * speed + e.kz) * dt;
       e.kx *= Math.exp(-9 * dt);
@@ -245,8 +296,11 @@ export class Enemies {
     if (!e.alive) return false;
     e.hp -= damage;
     e.flash = 0.1;
-    e.kx += kx;
-    e.kz += kz;
+    // the boss ignores knockback: it should feel like a wall
+    if (e.kind !== 'boss') {
+      e.kx += kx;
+      e.kz += kz;
+    }
     if (e.hp <= 0) {
       e.alive = false;
       this.onDeath?.(e);

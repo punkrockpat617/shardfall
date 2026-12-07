@@ -23,6 +23,7 @@ export interface ResultData {
   cores: number;
   newBestTime: boolean;
   newBestKills: boolean;
+  bossSlain: boolean;
 }
 
 export const fmtTime = (seconds: number): string => {
@@ -188,6 +189,7 @@ export class Screens {
         <div class="stat-line"><span>Time survived</span><b>${fmtTime(data.time)}</b></div>
         <div class="stat-line"><span>Kills</span><b>${data.kills}</b></div>
         <div class="stat-line"><span>Level reached</span><b>${data.level}</b></div>
+        ${data.bossSlain ? '<div class="stat-line"><span>The Warden</span><b class="cores">SLAIN · ◆ 40</b></div>' : ''}
         <div class="stat-line"><span>Cores earned</span><b class="cores">◆ ${data.cores}${bestTag}</b></div>
         <button class="btn primary" id="s-retry">RUN AGAIN</button>
         <button class="btn ghost" id="s-menu">MENU</button>

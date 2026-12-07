@@ -9,10 +9,14 @@ export class Hud {
   private xpFill = document.getElementById('xp-fill')!;
   private lvl = document.getElementById('lvl')!;
   private kills = document.getElementById('kills')!;
+  private bossBar = document.getElementById('boss-bar')!;
+  private bossFill = document.getElementById('boss-fill')!;
+  private bossName = document.getElementById('boss-name')!;
 
   private lastHp = -1;
   private lastKills = -1;
   private lastMinute = -1;
+  private lastBoss = -1;
 
   show(): void {
     this.root.classList.remove('hidden');
@@ -50,6 +54,26 @@ export class Hud {
     this.kills.textContent = `${k}`;
   }
 
+  showBoss(name: string): void {
+    this.bossName.textContent = name;
+    this.bossBar.classList.remove('hidden');
+    this.lastBoss = -1;
+    this.setBoss(1, 1);
+  }
+
+  setBoss(hp: number, maxHp: number): void {
+    const pct = Math.max(0, Math.min(1, hp / maxHp));
+    const rounded = Math.round(pct * 200);
+    if (rounded === this.lastBoss) return;
+    this.lastBoss = rounded;
+    this.bossFill.style.width = `${(pct * 100).toFixed(1)}%`;
+  }
+
+  hideBoss(): void {
+    this.bossBar.classList.add('hidden');
+    this.lastBoss = -1;
+  }
+
   hurtFlash(): void {
     this.app.classList.remove('hurt');
     // force a reflow so the CSS animation can restart
@@ -61,5 +85,6 @@ export class Hud {
     this.lastHp = -1;
     this.lastKills = -1;
     this.lastMinute = -1;
+    this.hideBoss();
   }
 }

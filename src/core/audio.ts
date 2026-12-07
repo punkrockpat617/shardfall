@@ -129,6 +129,27 @@ class Sfx {
     notes.forEach((n, i) => this.tone(n, n, 0.24, 'triangle', 0.09, i * 0.11));
   }
 
+  /** the boss arrives */
+  boss(): void {
+    this.tone(70, 42, 1.2, 'sawtooth', 0.14);
+    this.tone(140, 92, 0.9, 'square', 0.045, 0.04);
+    this.noise(0.7, 0.1, 320);
+  }
+
+  /** a ground slam lands */
+  slam(): void {
+    this.tone(96, 32, 0.5, 'sine', 0.16);
+    this.noise(0.34, 0.15, 260);
+  }
+
+  bossDown(): void {
+    this.tone(220, 38, 1.3, 'sawtooth', 0.13);
+    this.noise(0.9, 0.12, 420);
+    [392, 523, 659, 784].forEach((n, i) =>
+      this.tone(n, n, 0.3, 'triangle', 0.085, 0.45 + i * 0.1),
+    );
+  }
+
   ui(): void {
     this.tone(640, 720, 0.06, 'square', 0.04);
   }

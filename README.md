@@ -3,8 +3,9 @@
 A small **3D survivor-arena roguelite** that runs in a browser and on a phone.
 
 You move. Your shards fire on their own. Enemies swarm, you collect XP, pick one
-upgrade per level, and try to survive ten minutes. When you die you keep the
-**cores** you earned and spend them on permanent upgrades, then go again.
+upgrade per level, and try to survive ten minutes. At **9:00 the Warden** arrives
+and starts slamming the floor. When you die you keep the **cores** you earned and
+spend them on permanent upgrades, then go again.
 
 - TypeScript + Three.js + Vite
 - No art or audio assets (all geometry and sound are generated at runtime)
@@ -101,6 +102,8 @@ src/
 | Make it easier | lower `SPAWN` rate in `game.ts` (`updateSpawn`), or raise `PLAYER.maxHp` |
 | More/fewer enemies | `SPAWN.maxAlive`, spawn interval in `game.ts` |
 | Change starter weapon | `WEAPON` in `config.ts` |
+| Make the boss easier/harder | `BOSS.hp`, `BOSS.slamRadius`, `BOSS.telegraph` in `config.ts` |
+| Move the boss earlier/later | `BOSS.at` in `config.ts` (seconds into the run) |
 | Add an upgrade | add an entry to `UPGRADES` in `upgrades.ts` |
 | Add an enemy | add to `ENEMY_DEFS` in `enemies.ts`, then include its index in `pickEnemyType` |
 | Change shop prices/effects | `META_UPGRADES` in `core/save.ts` and `applyMeta()` in `game.ts` |
@@ -165,15 +168,16 @@ is set up; adding 192px and 512px PNG icons is the one remaining step for a
 ## Roadmap (rough order)
 
 1. **Play 20 runs.** Write down the first three things that feel unfair or boring.
-2. **A boss at 9:00** so the last minute has a climax (reuse the brute with more
-   HP and a telegraphed ring attack).
+2. ~~**A boss at 9:00**~~ — done, `BOSS` in `config.ts`. Play it and tune the
+   three numbers that matter: `hp`, `slamRadius`, `telegraph`.
 3. **Two more weapons** that stack with the shard volley (e.g. a rotating orbit
    blade and a chain lightning).
-4. **PWA polish**: PNG icons, a tiny service worker for offline play.
-5. **Wrap for the stores** with [Capacitor](https://capacitorjs.com/) when the
+4. **A second boss / elite variants** once one boss feels too predictable.
+5. **PWA polish**: PNG icons, a tiny service worker for offline play.
+6. **Wrap for the stores** with [Capacitor](https://capacitorjs.com/) when the
    web version is fun. The same build becomes an Android/iOS app; AdMob and
    in-app purchases plug in there. (iOS builds need a Mac or a cloud build.)
-6. **Analytics + feedback**: a dead-simple "how was this run?" prompt beats
+7. **Analytics + feedback**: a dead-simple "how was this run?" prompt beats
    guessing.
 
 Do not add all of this. Pick the next one, ship it, repeat.
@@ -182,7 +186,7 @@ Do not add all of this. Pick the next one, ship it, repeat.
 
 ## Known limitations (on purpose)
 
-- No boss, no meta story, one weapon family — this is a vertical slice.
+- One boss, one weapon family, no meta story — this is still a vertical slice.
 - Enemies don't block your movement; they only pressure you with damage. Keeps
   movement feeling good with a thumbstick and avoids physics headaches.
 - Balance was tuned against bots, not humans. The `config.ts` numbers are your

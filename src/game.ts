@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, CAMERA, PLAYER, PULSE, RUN_SECONDS, SPAWN, WEAPON, XP } from './config';
+import { ARENA, BOSS, CAMERA, PLAYER, PULSE, RUN_SECONDS, SPAWN, WEAPON, XP } from './config';
 import { sfx } from './core/audio';
 import { Fx } from './core/fx';
 import { Input } from './core/input';
@@ -14,6 +14,8 @@ import { baseStats, rollChoices, type RunStats, type UpgradeDef } from './upgrad
 import { World } from './world';
 
 type State = 'title' | 'playing' | 'levelup' | 'paused' | 'over';
+
+const BOSS_TYPE = ENEMY_DEFS.findIndex((d) => d.kind === 'boss');
 
 /**
  * The conductor. Holds the render loop, the run state machine, and wires
@@ -57,6 +59,12 @@ export class Game {
   private midShown = false;
   private finalShown = false;
 
+  // --- boss ---
+  private boss: Enemy | null = null;
+  private bossSpawned = false;
+  private bossWarned = false;
+  private bossSlain = false;
+
   // --- camera ---
   private camDist = 25;
   private camTarget = new THREE.Vector3(0, 1.2, 0);
@@ -86,6 +94,8 @@ export class Game {
     this.enemies.onDeath = (e) => this.onEnemyDeath(e);
     this.enemies.onContact = (dmg) => this.onPlayerHit(dmg);
     this.enemies.onSpit = (x, z, dx, dz, dmg) => this.onSpit(x, z, dx, dz, dmg);
+    this.enemies.onSlam = (x, z, radius, dmg) => this.onBossSlam(x, z, radius, dmg);
+    this.enemies.onTelegraph = (x, z, radius, dur) => this.onBossTelegraph(x, z, radius, dur);
 
     this.input = new Input(this.app);
     this.input.onPause = () => this.onPausePressed();
@@ -160,13 +170,15 @@ export class Game {
     this.hud.setXp(this.level, this.xp / this.xpNext);
     this.hud.setKills(this.kills);
 
+    this.updateBoss();
+
     if (!this.midShown && this.time >= RUN_SECONDS / 2) {
       this.midShown = true;
       this.screens.banner('HALFWAY');
     }
-    if (!this.finalShown && this.time >= RUN_SECONDS - 60) {
+    if (!this.finalShown && this.time >= RUN_SECONDS - 30) {
       this.finalShown = true;
-      this.screens.banner('FINAL MINUTE');
+      this.screens.banner('FINAL SECONDS');
     }
 
     if (this.player.hp <= 0) {
@@ -252,6 +264,10 @@ export class Game {
     this.packT = SPAWN.packEvery;
     this.midShown = false;
     this.finalShown = false;
+    this.boss = null;
+    this.bossSpawned = false;
+    this.bossWarned = false;
+    this.bossSlain = false;
 
     this.enemies.clear();
     this.pProj.clear();
@@ -294,7 +310,8 @@ export class Game {
     this.input.enabled = false;
     this.input.clear();
 
-    const cores = Math.floor(this.kills / 4) + Math.floor(this.time / 6) + (won ? 60 : 0);
+    const cores =
+      Math.floor(this.kills / 4) + Math.floor(this.time / 6) + (won ? 60 : 0) + (this.bossSlain ? 40 : 0);
     const prevTime = this.save.best.time;
     const prevKills = this.save.best.kills;
     const newBestTime = this.time > prevTime;
@@ -322,6 +339,7 @@ export class Game {
         cores,
         newBestTime,
         newBestKills,
+        bossSlain: this.bossSlain,
       },
       () => this.startRun(),
       () => this.openTitle(),
@@ -475,7 +493,9 @@ export class Game {
     }
 
     const progress = Math.min(1, this.time / RUN_SECONDS);
-    this.spawnT = 0.5 - 0.32 * progress;
+    // while the boss is up, thin the chaff so the fight stays readable
+    const crowd = this.boss?.alive ? 1.9 : 1;
+    this.spawnT = (0.5 - 0.32 * progress) * crowd;
 
     const batch = 1 + Math.floor(progress * 2.99);
     for (let i = 0; i < batch; i++) {
@@ -518,14 +538,100 @@ export class Game {
 
   private onEnemyDeath(e: Enemy): void {
     this.kills += 1;
+    if (this.stats.healOnKill > 0) this.player.heal(this.stats.healOnKill);
+
+    if (e.kind === 'boss') {
+      this.onBossDeath(e);
+      return;
+    }
+
     this.gems.spawn(e.x, e.z, e.xp);
     this.fx.burst(e.x, 0.8, e.z, e.color, e.kind === 'brute' ? 14 : 7, e.kind === 'brute' ? 8 : 5);
     if (e.kind === 'brute') this.fx.addShake(0.35);
     sfx.kill();
-    if (this.stats.healOnKill > 0) this.player.heal(this.stats.healOnKill);
 
     const def = ENEMY_DEFS[e.type];
     if (def.kind === 'brute') this.fx.ring(e.x, e.z, 0xff8a3d, 0.4, 2.2, 0.4);
+  }
+
+  // ------------------------------------------------------------ boss
+
+  private updateBoss(): void {
+    if (!this.bossWarned && this.time >= BOSS.at - BOSS.warn) {
+      this.bossWarned = true;
+      this.screens.banner('WARDEN INCOMING', 2200);
+    }
+
+    if (!this.bossSpawned && this.time >= BOSS.at) this.spawnBoss();
+
+    if (this.boss?.alive) this.hud.setBoss(this.boss.hp, this.boss.maxHp);
+  }
+
+  private spawnBoss(): void {
+    this.bossSpawned = true;
+
+    // drop it in front of the player, but keep it inside the arena
+    const angle = Math.random() * Math.PI * 2;
+    let x = this.player.x + Math.cos(angle) * 12;
+    let z = this.player.z + Math.sin(angle) * 12;
+    const d = Math.hypot(x, z);
+    const lim = ARENA.playRadius - 2;
+    if (d > lim) {
+      x = (x / d) * lim;
+      z = (z / d) * lim;
+    }
+
+    this.enemies.spawn(BOSS_TYPE, x, z, 1, this.dmgScale());
+    this.boss = this.enemies.list[this.enemies.list.length - 1] ?? null;
+
+    this.hud.showBoss('THE WARDEN');
+    this.screens.banner('THE WARDEN', 2400);
+    this.fx.ring(x, z, 0xffc94a, 1, 14, 0.9);
+    this.fx.burst(x, 2, z, 0xffc94a, 34, 10);
+    this.fx.addShake(0.8);
+    sfx.boss();
+  }
+
+  /** warning ring under the boss during the wind-up */
+  private onBossTelegraph(x: number, z: number, radius: number, dur: number): void {
+    this.fx.ring(x, z, 0xff4d3d, radius * 0.15, radius, dur);
+  }
+
+  private onBossSlam(x: number, z: number, radius: number, damage: number): void {
+    this.fx.ring(x, z, 0xffc94a, radius * 0.4, radius * 1.05, 0.4);
+    this.fx.addShake(0.75);
+    sfx.slam();
+
+    const dx = this.player.x - x;
+    const dz = this.player.z - z;
+    if (dx * dx + dz * dz <= radius * radius) {
+      this.onPlayerHit(damage);
+      this.fx.burst(this.player.x, 0.9, this.player.z, 0xffc94a, 14, 8);
+    } else {
+      this.fx.burst(x, 0.3, z, 0xffc94a, 10, 7);
+    }
+  }
+
+  private onBossDeath(e: Enemy): void {
+    this.boss = null;
+    this.bossSlain = true;
+    this.hud.hideBoss();
+
+    this.fx.ring(e.x, e.z, 0xffc94a, 1, 17, 0.95);
+    this.fx.ring(e.x, e.z, 0xffffff, 0.5, 9, 0.5);
+    this.fx.burst(e.x, 1.6, e.z, 0xffc94a, 52, 13);
+    this.fx.addShake(1.3);
+    sfx.bossDown();
+
+    this.player.heal(30);
+    this.screens.banner('WARDEN DOWN', 2400);
+
+    // ring of XP gems so the reward is visible on the floor
+    for (let i = 0; i < BOSS.gems; i++) {
+      const a = (i / BOSS.gems) * Math.PI * 2;
+      const r = 1.2 + Math.random() * 1.8;
+      this.gems.spawn(e.x + Math.cos(a) * r, e.z + Math.sin(a) * r, e.xp);
+    }
   }
 
   // ----------------------------------------------------------- damage
