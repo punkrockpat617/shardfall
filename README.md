@@ -8,8 +8,11 @@ upgrade per level, and try to survive ten minutes. When you die you keep the
 
 - TypeScript + Three.js + Vite
 - No art or audio assets (all geometry and sound are generated at runtime)
-- ~150 KB gzipped, installs to a phone home screen
-- Touch joystick + WASD, works offline once loaded
+- ~150 KB gzipped, adds to a phone home screen
+- Touch joystick + WASD
+
+**[▶ Play the live build](https://punkrockpat617.github.io/shardfall/)** — deploys
+automatically on every push to `main`.
 
 ---
 
@@ -120,7 +123,24 @@ Or use the console handle in dev: `__shardfall` gives you the live game object.
 
 The build uses **relative paths**, so `dist/` can be dropped almost anywhere.
 
-**itch.io (easiest, 10 minutes)**
+**GitHub Pages (already wired up)**
+
+`main` is the live version. `.github/workflows/deploy.yml` runs
+`npm ci && npm run build` on every push and publishes `dist/` to
+<https://punkrockpat617.github.io/shardfall/>.
+
+So the whole release process is:
+
+```bash
+git add .
+git commit -m "whatever I changed"
+git push
+```
+
+Wait ~40 seconds, hard-refresh the live URL. That's it. `base: './'` in
+`vite.config.ts` is what lets it live under the `/shardfall/` subpath.
+
+**itch.io (10 minutes, optional)**
 
 1. `npm run build`
 2. Zip the *contents* of `dist/` (not the folder itself — `index.html` must be at
@@ -134,14 +154,9 @@ The build uses **relative paths**, so `dist/` can be dropped almost anywhere.
 Connect the repo, build command `npm run build`, output directory `dist`.
 Or drag the `dist` folder onto Netlify Drop.
 
-**GitHub Pages**
-
-Push the repo, then publish `dist` (via a small GitHub Action or the `gh-pages`
-branch). `base: './'` in `vite.config.ts` already handles the subpath.
-
 **Phone install**
 
-Deploy to HTTPS, open in Chrome/Safari, then *Add to Home Screen*. The manifest
+Open the live URL in Chrome/Safari, then *Add to Home Screen*. The manifest
 is set up; adding 192px and 512px PNG icons is the one remaining step for a
 "proper" PWA install prompt.
 
@@ -180,16 +195,33 @@ Do not add all of this. Pick the next one, ship it, repeat.
 
 ## If you're new to this
 
-Install [Git](https://git-scm.com/download/win) first (it isn't on this machine
-yet), then:
+This folder is already a git repo, already on GitHub, already deploying. So the
+whole loop is three commands:
 
 ```bash
-cd shardfall
-git init
 git add .
-git commit -m "Shardfall v0.1"
+git commit -m "short note about what I changed"
+git push
 ```
 
-Commit after every change that works. A free GitHub repo is your backup and the
-easiest way to publish. Then make the smallest change you can imagine, reload,
-and see it. That loop is the whole skill.
+Nothing else. Push → Actions builds it → the live URL updates in under a minute.
+If you break the build, the live site keeps running the last good version and
+GitHub emails you. You cannot permanently destroy anything this way.
+
+Good habits to build:
+
+- Commit whenever something works, even if it's small.
+- One change at a time. Change a number in `config.ts`, reload, see what happened.
+- The dev server (`npm run dev`) hot-reloads on save; the live site only updates
+  when you push.
+
+### Useful git commands
+
+```bash
+git status            # what have I changed?
+git diff              # what exactly changed?
+git log --oneline     # my history
+git restore .         # throw away unstaged changes (careful)
+```
+
+That loop — change one thing, look at it, commit — is the whole skill.
