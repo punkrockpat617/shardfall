@@ -9,11 +9,15 @@ spend them on permanent upgrades, then go again.
 
 - TypeScript + Three.js + Vite
 - No art or audio assets (all geometry and sound are generated at runtime)
-- ~150 KB gzipped, adds to a phone home screen
+- ~150 KB gzipped, installs to a phone home screen, works offline
 - Touch joystick + WASD
+- Same build also packages as a real Android app (Capacitor)
 
 **[▶ Play the live build](https://punkrockpat617.github.io/shardfall/)** — deploys
 automatically on every push to `main`.
+
+**[⬇ Android APK](https://github.com/punkrockpat617/shardfall/releases/latest)** —
+sideload it on a phone, no store needed.
 
 ---
 
@@ -59,7 +63,9 @@ npm run preview   # serves the built game locally
 
 ```
 src/
-  main.ts            starts the game, dev-only console handle
+  main.ts            starts the game; global error surface
+  native.ts          Android/iOS glue (back button, fullscreen) — no-op on web
+  pwa.ts             service worker registration (offline + safe updates)
   game.ts            the conductor: loop, state machine, spawning, combat
   config.ts          ★ all tuning numbers (speed, damage, spawn rate, run length)
   world.ts           lights, floor, arena ring, background crystals
@@ -76,8 +82,17 @@ src/
     gems.ts          XP drops and magnetism
   ui/
     hud.ts           HP / timer / XP / kills
-    screens.ts       title, level-up cards, pause, results
+    screens.ts       title, level-up cards, pause, results, crash panel
   style.css          all UI styling
+
+public/
+  manifest.webmanifest   PWA name/icons/fullscreen
+  privacy.html           privacy policy (linked from the title screen)
+  pwa-*.png, favicon.ico, icon.svg
+
+android/                 generated native shell (Capacitor) — commit it
+capacitor.config.ts      app id, name, web dir
+assets/icon.png          1024px source icon for the native app
 ```
 
 ★ = the files you'll edit most while tuning.
@@ -158,11 +173,116 @@ Wait ~40 seconds, hard-refresh the live URL. That's it. `base: './'` in
 Connect the repo, build command `npm run build`, output directory `dist`.
 Or drag the `dist` folder onto Netlify Drop.
 
-**Phone install**
+**Phone install (PWA — no store)**
 
-Open the live URL in Chrome/Safari, then *Add to Home Screen*. The manifest
-is set up; adding 192px and 512px PNG icons is the one remaining step for a
-"proper" PWA install prompt.
+1. Open <https://punkrockpat617.github.io/shardfall/> in **Chrome on Android**
+   (or **Safari on iPhone**).
+2. Chrome: tap the install banner, or **⋮ → Add to Home screen**.
+   Safari: **Share → Add to Home Screen**.
+3. Launch it from the home screen. It opens fullscreen with no browser bars and
+   keeps working with no signal each time after the first load.
+
+The version is printed in small text at the bottom of the title screen
+(`v0.3.0 · PRIVACY`). If the phone shows an older number, fully close the app
+(swipe it out of the app switcher) and reopen it — the service worker downloads
+the new build on the next launch and applies it then, never in the middle of a
+run.
+
+---
+
+## Android app (real APK, free)
+
+The repo ships a **Capacitor** shell in `android/`. It is not a rewrite: it loads
+the exact same `dist/` build inside a native Android WebView, with the system
+bars hidden, the screen kept awake, and the hardware back button wired to pause.
+
+**Download a build**
+
+Every `v*` tag builds and attaches an APK to
+[Releases](https://github.com/punkrockpat617/shardfall/releases). To cut one:
+
+```bash
+# bump "version" in package.json first, then:
+git add .
+git commit -m "Release 0.3.0"
+git push
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+GitHub Actions (`.github/workflows/android.yml`) builds
+`Shardfall-<version>.apk` and attaches it to the release in a few minutes.
+
+**Install it on the phone**
+
+1. Open the release page on the phone and download the `.apk`.
+2. Chrome asks to allow installing from this source → **Settings → Install
+   unknown apps → Chrome → Allow**, then tap the file again.
+3. Play Protect may say the app is unknown. Tap **More details → Install
+   anyway**; the APK is signed with a local debug key, which is expected for a
+   self-built app.
+
+**Build it yourself**
+
+```bash
+npm run android:sync   # build the web app and copy it into android/
+npm run android:open   # opens Android Studio (needs Android Studio + JDK 21)
+```
+
+Or from the command line, with the Android SDK installed:
+
+```bash
+cd android
+./gradlew assembleDebug
+# -> app/build/outputs/apk/debug/app-debug.apk
+```
+
+The app id is `io.github.punkrockpat617.shardfall`; `versionName` comes from
+`package.json` and `versionCode` is derived from it, so there is only ever one
+version number to bump.
+
+**Notes for the future you**
+
+- `android/variables.gradle` pins **compileSdk 36** and **androidx.core 1.18.0**.
+  The Capacitor template asks for 37/1.19.1, but Google's SDK repo does not
+  publish platform 37 yet, so the template's defaults cannot build. When the
+  platform ships, bump both together.
+- The Android project is committed on purpose. That is what makes the CI build
+  reproducible; `android/.gitignore` already excludes the copied web assets,
+  build output, and `local.properties`.
+
+---
+
+## Google Play (when you're ready)
+
+Play is a one-time **$25** account. The app already meets the technical side;
+the work is paperwork and a testing window.
+
+1. Create a **Google Play Console** account and an app named *Shardfall*.
+2. Create an upload keystore once (keep it and its passwords safe — losing it
+   means you can never update the app):
+
+   ```bash
+   keytool -genkeypair -v -keystore shardfall-upload.jks \
+     -alias shardfall -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 shardfall-upload.jks > keystore.b64   # macOS/Linux
+   ```
+
+3. Add four repository secrets (Settings → Secrets and variables → Actions):
+   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+4. Push a tag. The same workflow then also builds a **signed `.aab`** and
+   attaches it to the release; upload that file under *Production → Create new
+   release*.
+5. Fill in the store listing (screenshots, short description, privacy policy:
+   <https://punkrockpat617.github.io/shardfall/privacy.html>), complete the
+   content-rating and data-safety forms (the game collects nothing).
+6. New personal developer accounts must run a **closed test with 12 testers for
+   14 days** before production. Recruit from friends/Discord, not strangers who
+   owe you a favour.
+
+iOS is the same Capacitor project but needs Xcode, i.e. a Mac or a cloud Mac
+(~$30/month). Everything above works without one.
 
 ---
 
@@ -174,14 +294,39 @@ is set up; adding 192px and 512px PNG icons is the one remaining step for a
 3. **Two more weapons** that stack with the shard volley (e.g. a rotating orbit
    blade and a chain lightning).
 4. **A second boss / elite variants** once one boss feels too predictable.
-5. **PWA polish**: PNG icons, a tiny service worker for offline play.
-6. **Wrap for the stores** with [Capacitor](https://capacitorjs.com/) when the
-   web version is fun. The same build becomes an Android/iOS app; AdMob and
-   in-app purchases plug in there. (iOS builds need a Mac or a cloud build.)
+5. ~~**PWA polish**: PNG icons, a tiny service worker for offline play.~~ Done —
+   installable, offline, updates only between runs.
+6. ~~**Wrap for the stores** with [Capacitor](https://capacitorjs.com/).~~ Done
+   for Android: `android/` + `npm run android:sync`. Next is the Play Console
+   closed test (12 testers / 14 days). iOS still needs a Mac or cloud Mac.
 7. **Analytics + feedback**: a dead-simple "how was this run?" prompt beats
    guessing.
 
 Do not add all of this. Pick the next one, ship it, repeat.
+
+---
+
+## If it ever looks frozen
+
+A phone is a hostile place for a WebGL game, so the game now assumes things will
+go wrong and fails loudly instead of silently:
+
+- Every error thrown by a **tap handler** is caught. If a level-up card throws
+  after the cards were hidden, the run is handed back and a panel appears with a
+  **CONTINUE RUN** button.
+- If the game is in the level-up state for two seconds with **no tappable card**
+  on screen, it clears the pending level and resumes by itself.
+- `window.onerror` / `unhandledrejection` anywhere in the app show the same
+  panel with the real message and the build number, instead of a dead screen.
+- Losing the **WebGL context** (low memory) is caught, and the panel offers a
+  reload instead of a permanently frozen canvas.
+- Backgrounding the app pauses the run. The Android build also keeps the screen
+  awake, because a dimmed screen looked exactly like a freeze.
+- The title screen prints the build (`v0.3.0 · ...`). If two phones disagree,
+  the older one is running a cached build: close it fully and reopen.
+
+If a panel ever appears, screenshot it. The message and build number are the
+whole bug report.
 
 ---
 
@@ -195,6 +340,10 @@ Do not add all of this. Pick the next one, ship it, repeat.
 - `npm run build` warns that the bundle is >500 KB. That's Three.js. It is
   149 KB gzipped and loads in about a second; the warning is safe to ignore for
   now.
+- The GitHub APK is **debug-signed**. Perfect for your own phone and testers;
+  Play submissions need the keystore described above.
+- No ads, no analytics, no accounts, no network calls after the first load. The
+  save is a single `localStorage` key.
 
 ---
 

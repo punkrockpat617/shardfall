@@ -26,6 +26,25 @@ export interface ResultData {
   bossSlain: boolean;
 }
 
+export interface FatalData {
+  message: string;
+  detail: string;
+  version: string;
+  canContinue: boolean;
+  onContinue: () => void;
+  onReload: () => void;
+}
+
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
+
 export const fmtTime = (seconds: number): string => {
   const t = Math.max(0, Math.floor(seconds));
   return `${Math.floor(t / 60)}:${(t % 60).toString().padStart(2, '0')}`;
@@ -96,8 +115,10 @@ export class Screens {
         <div class="stat-line"><span>Best run</span><b>${best}</b></div>
         <div class="stat-line"><span>Runs · wins</span><b>${view.best.runs} · ${view.best.wins}</b></div>
         <div class="stat-line"><span>Controls</span><b>Drag or WASD · Esc pauses</b></div>
+        <div class="stat-line"><span>Install</span><b>Browser menu → Add to Home Screen</b></div>
 
         <button class="btn ghost" id="s-sound">SOUND: ${view.muted ? 'OFF' : 'ON'}</button>
+        <a class="mini-link" href="./privacy.html">v${__APP_VERSION__} · PRIVACY</a>
       </div>`;
 
     this.open(true);
@@ -222,21 +243,31 @@ export class Screens {
   }
 
   /**
-   * Shown if an unexpected error escapes the game loop. Without this the tab
-   * just sits there looking frozen, which is exactly how the old level-up
-   * soft-lock felt.
+   * Shown if an unexpected error escapes the render loop or a tap handler.
+   * Without this the tab just sits there looking frozen, which is exactly how
+   * the old level-up soft-lock felt.
    */
-  showFatal(message: string, onReload: () => void): void {
+  showFatal(data: FatalData): void {
+    const detail = data.detail.trim().slice(0, 1600);
     this.el.innerHTML = `
       <div class="panel">
         <div class="eyebrow">Something broke</div>
         <h2>That was not supposed to happen</h2>
-        <p class="lead">${message} Reloading starts a fresh run — your cores are safe.</p>
-        <button class="btn primary" id="s-reload">RELOAD</button>
+        <p class="lead">The game caught an error instead of freezing. Your cores and
+          permanent upgrades are safe.</p>
+        <div class="fatal-msg">${escapeHtml(data.message || 'Unknown error')}</div>
+        ${detail ? `<pre class="fatal-detail">${escapeHtml(detail)}</pre>` : ''}
+        <div class="stat-line"><span>Build</span><b>${escapeHtml(data.version)}</b></div>
+        ${data.canContinue ? '<button class="btn primary" id="s-continue">CONTINUE RUN</button>' : ''}
+        <button class="btn ${data.canContinue ? 'ghost' : 'primary'}" id="s-reload">RELOAD</button>
+        <p class="fatal-hint">If this keeps happening, screenshot this panel and send it along.</p>
       </div>`;
 
     this.open(true);
-    this.el.querySelector('#s-reload')!.addEventListener('click', onReload);
+    if (data.canContinue) {
+      this.el.querySelector('#s-continue')!.addEventListener('click', data.onContinue);
+    }
+    this.el.querySelector('#s-reload')!.addEventListener('click', data.onReload);
   }
 
   private open(dim: boolean): void {

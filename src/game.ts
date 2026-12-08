@@ -12,6 +12,7 @@ import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 import { baseStats, rollChoices, type RunStats, type UpgradeDef } from './upgrades';
 import { World } from './world';
+import { setRunActive } from './pwa';
 
 type State = 'title' | 'playing' | 'levelup' | 'paused' | 'over';
 
@@ -41,6 +42,11 @@ export class Game {
   private app = document.getElementById('app')!;
   private save: SaveData = loadSave();
   private state: State = 'title';
+
+  // --- crash / soft-lock guards ---
+  private crashed = false;
+  private fatalShown = false;
+  private levelUpWatch = 0;
 
   // --- run state ---
   private stats: RunStats = baseStats();
@@ -101,6 +107,14 @@ export class Game {
     this.input.onPause = () => this.onPausePressed();
     this.input.onMute = () => this.toggleSound();
 
+    // Phones can lose the WebGL context under memory pressure. Without this
+    // the canvas silently stops updating and looks exactly like a freeze.
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.crashed = true;
+      this.showFatal(new Error('The graphics context was lost (usually low memory).'), false);
+    });
+
     sfx.setMuted(this.save.muted);
     this.player.group.visible = false;
 
@@ -116,6 +130,7 @@ export class Game {
   start(): void {
     this.lastTime = performance.now();
     const loop = (): void => {
+      if (this.crashed) return;
       requestAnimationFrame(loop);
       const now = performance.now();
       const dt = Math.min((now - this.lastTime) / 1000, 1 / 30);
@@ -132,21 +147,92 @@ export class Game {
     loop();
   }
 
-  private frameErrorShown = false;
-
   private onFrameError(err: unknown): void {
     console.error('Shardfall frame error:', err);
-    if (this.frameErrorShown) return;
-    this.frameErrorShown = true;
-    this.screens.showFatal(
-      'A frame failed while the game was running.',
-      () => window.location.reload(),
-    );
+    this.crashed = true;
+    this.showFatal(err, false);
+  }
+
+  /** Called from main.ts for errors thrown outside the render loop. */
+  handleGlobalError(err: unknown): void {
+    console.error('Shardfall error:', err);
+    if (this.fatalShown) return;
+
+    // A click handler can throw after the level-up cards were already hidden.
+    // Recover the run rather than leaving it waiting for another tap forever.
+    if (this.state === 'levelup' && !this.levelUpUiAlive()) {
+      this.currentChoices = [];
+      this.pendingLevels = 0;
+      this.resumeAfterLevelUp();
+    }
+    this.showFatal(err, true);
+  }
+
+  private showFatal(err: unknown, canContinue: boolean): void {
+    if (this.fatalShown) return;
+    this.fatalShown = true;
+
+    const wasState = this.state;
+    if (wasState === 'playing') {
+      this.state = 'paused';
+      this.input.enabled = false;
+      this.input.clear();
+    }
+
+    const message = err instanceof Error ? err.message : String(err);
+    const detail = err instanceof Error && err.stack ? err.stack : String(err);
+
+    this.screens.showFatal({
+      message,
+      detail,
+      version: `${__APP_VERSION__} · ${__BUILD_TIME__}`,
+      canContinue,
+      onContinue: () => {
+        this.fatalShown = false;
+        if (wasState === 'title') {
+          this.openTitle();
+          return;
+        }
+        this.screens.hide();
+        if (wasState !== 'over') this.resumeAfterLevelUp();
+      },
+      onReload: () => window.location.reload(),
+    });
+  }
+
+  private levelUpUiAlive(): boolean {
+    const overlay = document.getElementById('overlay');
+    if (!overlay || !overlay.classList.contains('open')) return false;
+    return !!overlay.querySelector('.card, #s-continue');
+  }
+
+  /**
+   * The run is paused in `levelup` until a card is tapped. If the overlay is
+   * missing, empty or was closed by a failed handler, nothing can ever be
+   * tapped — so hand the run back after a short grace period.
+   */
+  private guardLevelUp(dt: number): void {
+    if (this.state !== 'levelup' || this.fatalShown) {
+      this.levelUpWatch = 0;
+      return;
+    }
+    if (document.hidden) return;
+
+    this.levelUpWatch += dt;
+    if (this.levelUpWatch < 2) return;
+    if (this.levelUpUiAlive()) return;
+
+    this.levelUpWatch = 0;
+    this.currentChoices = [];
+    this.pendingLevels = 0;
+    this.resumeAfterLevelUp();
+    this.screens.banner('BACK IN THE FIGHT', 1400);
   }
 
   // ------------------------------------------------------------- loop
 
   private update(dt: number): void {
+    this.guardLevelUp(dt);
     this.world.update(dt);
 
     if (this.state === 'playing') {
@@ -265,6 +351,7 @@ export class Game {
 
   private startRun(): void {
     sfx.unlock();
+    setRunActive(true);
 
     this.stats = baseStats();
     this.applyMeta();
@@ -696,12 +783,28 @@ export class Game {
     // Draw the card screen FIRST. Sound and particles are decoration: if a
     // phone's audio context misbehaves, a thrown exception here used to abort
     // this method and leave the run stuck on an empty level-up forever.
-    this.screens.showLevelUp(this.currentChoices, (index) => this.pickUpgrade(index));
+    this.screens.showLevelUp(this.currentChoices, (index) => {
+      try {
+        this.pickUpgrade(index);
+      } catch (err) {
+        this.handleLevelUpError(err);
+      }
+    });
 
     if (this.currentChoices.length === 0) return;
     sfx.levelUp();
     this.fx.ring(this.player.x, this.player.z, 0xff4fd8, 0.6, 4.5, 0.6);
     this.fx.burst(this.player.x, 1.2, this.player.z, 0xffc94a, 14, 6);
+  }
+
+  private handleLevelUpError(err: unknown): void {
+    console.error('Shardfall upgrade error:', err);
+    if (this.state === 'levelup' && !this.levelUpUiAlive()) {
+      this.currentChoices = [];
+      this.pendingLevels = 0;
+      this.resumeAfterLevelUp();
+    }
+    this.showFatal(err, true);
   }
 
   private pickUpgrade(index: number): void {
@@ -753,6 +856,7 @@ export class Game {
 
   private openTitle(): void {
     this.state = 'title';
+    setRunActive(false);
     this.input.enabled = false;
     this.input.clear();
     this.hud.hide();
@@ -818,5 +922,26 @@ export class Game {
   private onPausePressed(): void {
     if (this.state === 'playing') this.pause();
     else if (this.state === 'paused') this.resume();
+  }
+
+  /** Android hardware back button. Returns false when the app should exit. */
+  handleBack(): boolean {
+    if (this.state === 'playing') {
+      this.pause();
+      return true;
+    }
+    if (this.state === 'paused') {
+      this.resume();
+      return true;
+    }
+    // A run that is mid-level-up or finished owns the screen; swallowing the
+    // press is friendlier than dropping the player back to the title.
+    if (this.state === 'levelup' || this.state === 'over') return true;
+    return false;
+  }
+
+  /** Called when the app is backgrounded: never lose a run to a phone call. */
+  pauseIfPlaying(): void {
+    if (this.state === 'playing') this.pause();
   }
 }

@@ -1,19 +1,30 @@
 {
   "name": "shardfall",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "android:sync": "npm run build && cap sync android",
+    "android:open": "cap open android",
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/status-bar": "^9.0.2",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1",
     "@types/three": "^0.187.0",
+    "@vite-pwa/assets-generator": "^2.0.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

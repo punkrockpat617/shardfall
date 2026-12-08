@@ -32,7 +32,9 @@ body {
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
+  /* `none` here also blocked touch scrolling inside the overlay, which could
+     hide the level-up cards on a small phone. The canvas keeps `none`. */
+  touch-action: manipulation;
 }
 
 #app {
@@ -275,6 +277,8 @@ body {
     calc(18px + var(--safe-l));
   z-index: 20;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -481,6 +485,54 @@ p.lead {
 .stat-line b {
   color: var(--ink);
   font-weight: 700;
+}
+
+.mini-link {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  text-decoration: none;
+}
+
+.mini-link:hover {
+  color: var(--ink);
+}
+
+.fatal-msg {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 77, 109, 0.35);
+  background: rgba(255, 77, 109, 0.08);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fatal-detail {
+  margin-top: 10px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+}
+
+.fatal-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
 }
 
 /* ------------------------------------------------------- upgrade cards */
