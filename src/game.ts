@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, BOSS, CAMERA, PLAYER, PULSE, RUN_SECONDS, SPAWN, WEAPON, XP } from './config';
+import { ARENA, BOSS, CAMERA, DIFFICULTY, PLAYER, PULSE, RUN_SECONDS, SPAWN, WEAPON, XP } from './config';
 import { sfx } from './core/audio';
 import { Fx } from './core/fx';
 import { Input } from './core/input';
@@ -106,6 +106,12 @@ export class Game {
     this.input = new Input(this.app);
     this.input.onPause = () => this.onPausePressed();
     this.input.onMute = () => this.toggleSound();
+
+    // The HUD button was markup only for a long time: desktop players had Esc
+    // and phone players had nothing. Bind it once, here, where the state lives.
+    document.getElementById('btn-pause')?.addEventListener('click', () => {
+      this.onPausePressed();
+    });
 
     // Phones can lose the WebGL context under memory pressure. Without this
     // the canvas silently stops updating and looks exactly like a freeze.
@@ -571,15 +577,31 @@ export class Game {
   // ---------------------------------------------------------- enemies
 
   private enemySpeedScale(): number {
-    return 1 + 0.18 * Math.min(1, this.time / RUN_SECONDS);
+    return 1 + DIFFICULTY.speedFromTime * this.progress();
+  }
+
+  private progress(): number {
+    return Math.min(1, this.time / RUN_SECONDS);
+  }
+
+  /** Levels earned past the grace level make the crowd beefier. */
+  private levelPressure(): number {
+    return Math.max(0, this.level - DIFFICULTY.hpGraceLevel);
   }
 
   private hpScale(): number {
-    return 1 + 1.0 * Math.min(1, this.time / RUN_SECONDS);
+    const time = this.progress();
+    return (
+      (1 + DIFFICULTY.hpFromTime * time * time) *
+      (1 + DIFFICULTY.hpPerLevel * this.levelPressure())
+    );
   }
 
   private dmgScale(): number {
-    return 1 + 0.5 * Math.min(1, this.time / RUN_SECONDS);
+    return (
+      (1 + DIFFICULTY.dmgFromTime * this.progress()) *
+      (1 + DIFFICULTY.dmgPerLevel * this.levelPressure())
+    );
   }
 
   private updateSpawn(dt: number): void {
@@ -686,7 +708,7 @@ export class Game {
       z = (z / d) * lim;
     }
 
-    this.enemies.spawn(BOSS_TYPE, x, z, 1, this.dmgScale());
+    this.enemies.spawn(BOSS_TYPE, x, z, this.hpScale(), this.dmgScale());
     this.boss = this.enemies.list[this.enemies.list.length - 1] ?? null;
 
     this.hud.showBoss('THE WARDEN');

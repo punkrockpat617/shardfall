@@ -77,3 +77,22 @@ export const XP = {
   // xp needed to go from `level` to `level + 1`
   next: (level: number) => Math.floor(4 + level * 3.5),
 };
+
+/**
+ * Enemy growth over a run.
+ *
+ * The time term alone used to be enough, but a player who collects every
+ * upgrade outgrows it: by 7:00 a full build could stand in the middle and kill
+ * everything before it arrived. The level term fixes that by scaling the crowd
+ * with the player's build, so a finished build still has to move.
+ *
+ * Keep `hpGraceLevel` high enough that the first few minutes stay gentle.
+ */
+export const DIFFICULTY = {
+  hpFromTime: 1.0, // +100% HP across the run from time alone
+  hpPerLevel: 0.03, // +3% HP per player level past the grace level
+  hpGraceLevel: 22,
+  dmgFromTime: 0.5, // +50% damage across the run
+  dmgPerLevel: 0.02, // +2% damage per player level past the grace level
+  speedFromTime: 0.3, // +30% enemy speed by 10:00
+};

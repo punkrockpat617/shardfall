@@ -116,6 +116,7 @@ assets/icon.png          1024px source icon for the native app
 | Make runs shorter/longer | `RUN_SECONDS` in `config.ts` |
 | Make it easier | lower `SPAWN` rate in `game.ts` (`updateSpawn`), or raise `PLAYER.maxHp` |
 | More/fewer enemies | `SPAWN.maxAlive`, spawn interval in `game.ts` |
+| Late-game difficulty curve | `DIFFICULTY` in `config.ts` (enemy HP/damage vs. time and player level) |
 | Change starter weapon | `WEAPON` in `config.ts` |
 | Make the boss easier/harder | `BOSS.hp`, `BOSS.slamRadius`, `BOSS.telegraph` in `config.ts` |
 | Move the boss earlier/later | `BOSS.at` in `config.ts` (seconds into the run) |
@@ -183,7 +184,7 @@ Or drag the `dist` folder onto Netlify Drop.
    keeps working with no signal each time after the first load.
 
 The version is printed in small text at the bottom of the title screen
-(`v0.3.0 · PRIVACY`). If the phone shows an older number, fully close the app
+(`v0.3.1 · PRIVACY`). If the phone shows an older number, fully close the app
 (swipe it out of the app switcher) and reopen it — the service worker downloads
 the new build on the next launch and applies it then, never in the middle of a
 run.
@@ -204,10 +205,10 @@ Every `v*` tag builds and attaches an APK to
 ```bash
 # bump "version" in package.json first, then:
 git add .
-git commit -m "Release 0.3.0"
+git commit -m "Release 0.3.1"
 git push
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
 GitHub Actions (`.github/workflows/android.yml`) builds
@@ -322,7 +323,7 @@ go wrong and fails loudly instead of silently:
   reload instead of a permanently frozen canvas.
 - Backgrounding the app pauses the run. The Android build also keeps the screen
   awake, because a dimmed screen looked exactly like a freeze.
-- The title screen prints the build (`v0.3.0 · ...`). If two phones disagree,
+- The title screen prints the build (`v0.3.1 · ...`). If two phones disagree,
   the older one is running a cached build: close it fully and reopen.
 
 If a panel ever appears, screenshot it. The message and build number are the

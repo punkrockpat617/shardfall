@@ -194,15 +194,18 @@ export class Enemies {
       let mz = dz / dist;
 
       if (e.kind === 'spitter') {
-        if (e.attackT <= 0 && dist < 17) {
+        // Standoff artillery. It hovers just outside the shard's auto-target
+        // range and lobs orbs, so a player who stops moving keeps eating them.
+        if (e.attackT <= 0 && dist < 27) {
           this.onSpit?.(e.x, e.z, dx / dist, dz / dist, e.damage);
           e.attackT = ENEMY_DEFS[e.type].attackCd;
         }
-        if (dist < 8) {
+        if (dist < 20) {
+          // too close for comfort: back away while still facing the player
           mx = -mx;
           mz = -mz;
-        } else if (dist < 12) {
-          // hold position and circle-strafe the player
+        } else if (dist < 26) {
+          // hold the ring and circle-strafe the player
           const nx = -dz / dist;
           const nz = dx / dist;
           mx = nx;
