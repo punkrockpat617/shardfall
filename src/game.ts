@@ -590,11 +590,14 @@ export class Game {
   }
 
   private hpScale(): number {
-    const time = this.progress();
-    return (
-      (1 + DIFFICULTY.hpFromTime * time * time) *
-      (1 + DIFFICULTY.hpPerLevel * this.levelPressure())
-    );
+    return this.timeHpScale() * (1 + DIFFICULTY.hpPerLevel * this.levelPressure());
+  }
+
+  /** The clock term on its own. The boss uses this so the fight stays the
+   *  length it was tuned for, even when the player is overlevelled. */
+  private timeHpScale(): number {
+    const t = this.progress();
+    return 1 + DIFFICULTY.hpFromTime * t * t;
   }
 
   private dmgScale(): number {
@@ -708,7 +711,7 @@ export class Game {
       z = (z / d) * lim;
     }
 
-    this.enemies.spawn(BOSS_TYPE, x, z, this.hpScale(), this.dmgScale());
+    this.enemies.spawn(BOSS_TYPE, x, z, this.timeHpScale(), this.dmgScale());
     this.boss = this.enemies.list[this.enemies.list.length - 1] ?? null;
 
     this.hud.showBoss('THE WARDEN');

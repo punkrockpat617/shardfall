@@ -60,7 +60,7 @@ export const SPAWN = {
 export const BOSS = {
   at: 540, // seconds into the run (9:00)
   warn: 30, // "incoming" banner this many seconds before it spawns
-  hp: 1700, // tuned so a mid-run build kills it in 12-20 seconds
+  hp: 1700, // before the clock multiplier; ~20-35 s against a mid-run build
   speed: 2.5,
   damage: 20,
   radius: 2.0,
