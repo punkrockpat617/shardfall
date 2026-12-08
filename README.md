@@ -264,10 +264,17 @@ the work is paperwork and a testing window.
    means you can never update the app):
 
    ```bash
-   keytool -genkeypair -v -keystore shardfall-upload.jks \
+   keytool -genkeypair -v -keystore shardfall-upload.p12 -storetype PKCS12 \
      -alias shardfall -keyalg RSA -keysize 2048 -validity 10000
-   base64 -w0 shardfall-upload.jks > keystore.b64   # macOS/Linux
+   base64 -w0 shardfall-upload.p12 > keystore.b64          # macOS/Linux
+   # Windows PowerShell:
+   # [Convert]::ToBase64String([IO.File]::ReadAllBytes("shardfall-upload.p12")) > keystore.b64
    ```
+
+   Keep the `.p12` **and** both passwords somewhere you will not lose them.
+   `android/app/build.gradle` expects PKCS#12 (`storeType "PKCS12"`) and reads
+   the keystore path/passwords from `SHARDFALL_*` environment variables, which
+   the workflow fills from the secrets below.
 
 3. Add four repository secrets (Settings → Secrets and variables → Actions):
    `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,

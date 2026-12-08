@@ -4,3 +4,8 @@ dist-ssr
 .DS_Store
 *.local
 .vite
+
+# Signing material must never be committed.
+android/release.keystore
+*.jks
+*.p12

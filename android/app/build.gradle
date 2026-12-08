@@ -13,6 +13,9 @@ def appVersion = new groovy.json.JsonSlurper().parseText(file('../../package.jso
 def semver = appVersion.tokenize('.')
 def appVersionCode = (semver[0] as int) * 10000 + (semver[1] as int) * 100 + (semver[2] as int)
 
+// Only set when the release workflow (or you) provides the upload keystore.
+def uploadKeystore = System.getenv("SHARDFALL_KEYSTORE_FILE")
+
 android {
     namespace = "io.github.punkrockpat617.shardfall"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -28,10 +31,29 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (uploadKeystore) {
+                storeFile file(uploadKeystore)
+                storePassword System.getenv("SHARDFALL_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SHARDFALL_KEY_ALIAS")
+                keyPassword System.getenv("SHARDFALL_KEY_PASSWORD")
+                storeType "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+
+            // Sign only when a keystore is present, so `assembleDebug` and local
+            // builds still work without one. storeType is explicit: the upload
+            // key is PKCS#12, and Gradle would otherwise guess from the filename.
+            if (uploadKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
