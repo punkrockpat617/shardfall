@@ -75,7 +75,11 @@ jobs:
           SHARDFALL_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-          ./gradlew bundleRelease --no-daemon
+          # The AAB goes to Play; the release APK is the only way to sideload
+          # and run exactly what Play will ship (same signing, same R8 pass).
+          ./gradlew bundleRelease assembleRelease --no-daemon
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+            app/build/outputs/apk/release/app-release.apk
 
       - name: Collect artifacts
         run: |
@@ -84,6 +88,9 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk "out/Shardfall-$version.apk"
           if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
             cp android/app/build/outputs/bundle/release/app-release.aab "out/Shardfall-$version.aab"
+          fi
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "out/Shardfall-$version-release.apk"
           fi
           ls -l out
 
