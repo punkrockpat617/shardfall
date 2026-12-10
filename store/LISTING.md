@@ -92,6 +92,29 @@ powershell -File art/make-icon.ps1 -Out public/maskable-icon-512x512.png -Size 5
 Regenerate a screenshot by opening `art/shot.html` on the dev server, posing the
 scene with the `__pose*` helpers and capturing the 1080×1920 page.
 
+## Release notes ("What's new", 500 char max)
+
+```
+First release. Ten-minute runs, automatic shard fire, upgrades that stack, and
+the Warden at 9:00. Runs offline, no ads, no account.
+```
+
+## Message for recruiting closed testers
+
+New personal developer accounts need 12 testers opted in for 14 continuous days
+before production unlocks, so this is the long pole. Something short enough to
+forward:
+
+```
+I put a small game on the Play Store and it needs 12 testers before it can go
+public. It's a ten-minute sci-fi survival game, no ads, no sign-up, works
+offline, and it's only a few MB.
+
+If you can help: reply with the Google account email you use on your phone and
+I'll add you to the test. Then open the link I send, tap "Become a tester", and
+install it from Play. You just need to keep it installed for two weeks.
+```
+
 ## Release checklist
 
 1. Upload `Shardfall-<version>.aab` (not the APK) to **Closed testing → Create
