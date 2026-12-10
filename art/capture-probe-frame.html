@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>capture probe frame</title>
+    <style>
+      html, body { margin: 0; padding: 0; background: #000; }
+      #wrap {
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        position: relative;
+      }
+      #wrap iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 360px;
+        height: 640px;
+        border: 0;
+        transform: scale(3);
+        transform-origin: 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap"><iframe id="f" src="./capture-probe.html"></iframe></div>
+  </body>
+</html>

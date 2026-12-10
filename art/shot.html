@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shardfall — store screenshot harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #000;
+      }
+      #wrap {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+      }
+      /* 360x640 CSS layout at 3x: a real 1080x1920 phone, supersampled once
+         more by the browser's own DPR when captured. */
+      #f {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 360px;
+        height: 640px;
+        border: 0;
+        transform: scale(3);
+        transform-origin: 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap"><iframe id="f" src="../index.html?harness=1"></iframe></div>
+    <script>
+      (function () {
+        var frame = document.getElementById('f');
+
+        function boot() {
+          var w = frame.contentWindow;
+          var g = w && w.__shardfall;
+          if (!g) return false;
+
+          window.__game = g;
+          window.__ang = 0;
+
+          // The in-app browser drops to the background whenever the agent takes
+          // a screenshot, and the game auto-pauses on visibilitychange. That is
+          // correct in production and useless here.
+          g.pause = function () {};
+
+          // Take the real-time loop out of the picture: rAF keeps painting the
+          // last rendered frame, but only __origUpdate advances the simulation.
+          var orig = g.update.bind(g);
+          window.__origUpdate = orig;
+          window.__hold = true;
+          g.update = function (dt) {
+            if (window.__hold !== false) return;
+            orig(dt);
+          };
+
+          return true;
+        }
+
+        var started = Date.now();
+        (function wait() {
+          if (boot()) {
+            window.__ready = true;
+            return;
+          }
+          if (Date.now() - started > 30000) {
+            window.__bootError = 'game never appeared';
+            return;
+          }
+          setTimeout(wait, 100);
+        })();
+
+        /**
+         * Advance the run by `seconds` of simulated time. The player orbits the
+         * arena centre so enemies stay distributed instead of piling up on one
+         * side, and level-up cards are taken automatically.
+         */
+        window.__step = function (seconds, opts) {
+          opts = opts || {};
+          var g = window.__game;
+          var dt = 1 / 60;
+          var steps = Math.round(seconds / dt);
+          var ang = window.__ang;
+          var seen = 0;
+          for (var i = 0; i < steps; i++) {
+            ang += dt * (opts.turn == null ? 0.7 : opts.turn);
+            var px = g.player.x;
+            var pz = g.player.z;
+
+            // Kite: run away from the local crowd, drifting back toward the
+            // middle of the arena so the shot never ends up against a wall.
+            var rx = 0;
+            var rz = 0;
+            var list = g.enemies.list;
+            for (var k = 0; k < list.length; k++) {
+              var e = list[k];
+              if (!e.alive) continue;
+              var ex = px - e.x;
+              var ez = pz - e.z;
+              var d2 = ex * ex + ez * ez;
+              if (d2 > 169 || d2 < 0.04) continue;
+              rx += ex / d2;
+              rz += ez / d2;
+            }
+            var rl = Math.hypot(rx, rz) || 1;
+            rx /= rl;
+            rz /= rl;
+
+            var pd = Math.hypot(px, pz) || 1;
+            var bias = Math.max(0, Math.min(1, (pd - 9) / 9));
+            var mx = rx + (-px / pd) * bias * 1.6 + (-pz / pd) * 0.55;
+            var mz = rz + (-pz / pd) * bias * 1.6 + (px / pd) * 0.55;
+            var m = Math.hypot(mx, mz) || 1;
+            (function (x, z) {
+              g.input.move = function () {
+                return { x: x, z: z };
+              };
+            })(mx / m, mz / m);
+
+            window.__origUpdate(dt);
+
+            var guard = 0;
+            while (g.state === 'levelup' && guard++ < 8) {
+              g.pickUpgrade(opts.pick == null ? 0 : opts.pick);
+              seen++;
+            }
+            if (g.state === 'over') break;
+          }
+          window.__ang = ang;
+          // pickUpgrade() resolved cards programmatically, so the screen a real
+          // tap would have closed is still mounted. Close it like a tap does.
+          if (g.state === 'playing') g.screens.hide();
+          return window.__report();
+        };
+
+        window.__report = function () {
+          var g = window.__game;
+          return {
+            time: +g.time.toFixed(2),
+            state: g.state,
+            level: g.level,
+            kills: g.kills,
+            hp: Math.round(g.player.hp),
+            maxHp: Math.round(g.player.maxHp),
+            enemies: g.enemies.list.length,
+            gems: g.gems.list ? g.gems.list.length : null,
+            shots: g.pProj.list ? g.pProj.list.length : null,
+            boss: g.boss ? { hp: Math.round(g.boss.hp), d: +Math.hypot(g.boss.x - g.player.x, g.boss.z - g.player.z).toFixed(1) } : null,
+            pos: [+g.player.x.toFixed(1), +g.player.z.toFixed(1)],
+          };
+        };
+
+        /**
+         * Pose a crowd around the player, inside an ellipse sized to the
+         * camera's actual view (portrait shows roughly 20 units across and 35
+         * up, so a circular ring would put half the crowd out of frame).
+         */
+        window.__poseCrowd = function (count, rx, rz, inner) {
+          var g = window.__game;
+          var p = g.player;
+          var hpS = g.hpScale();
+          var dmS = g.dmgScale();
+          var lo = inner == null ? 0.32 : inner;
+          var placed = 0;
+          for (var i = 0; i < count; i++) {
+            var a = Math.random() * Math.PI * 2;
+            var d = lo + (1 - lo) * Math.sqrt(Math.random());
+            var x = p.x + Math.cos(a) * rx * d;
+            var z = p.z + Math.sin(a) * rz * d;
+            g.enemies.spawn(g.pickEnemyType(g.time), x, z, hpS, dmS);
+            placed++;
+          }
+          return { placed: placed, alive: g.enemies.list.length };
+        };
+
+        /** Scatter collected-light crystals on the floor around the player. */
+        window.__poseGems = function (count, rx, rz) {
+          var g = window.__game;
+          var p = g.player;
+          for (var i = 0; i < count; i++) {
+            var a = Math.random() * Math.PI * 2;
+            var d = 0.25 + 0.75 * Math.sqrt(Math.random());
+            g.gems.spawn(p.x + Math.cos(a) * rx * d, p.z + Math.sin(a) * rz * d, 1);
+          }
+          return g.gems.list.length;
+        };
+
+        /** Where things land on screen, in the final 1080x1920 frame. */
+        window.__screen = function () {
+          var g = window.__game;
+          var proj = function (x, y, z) {
+            var v = g.camera.position.clone().set(x, y, z).project(g.camera);
+            return [Math.round((v.x * 0.5 + 0.5) * 1080), Math.round((1 - (v.y * 0.5 + 0.5)) * 1920)];
+          };
+          var p = g.player;
+          var es = g.enemies.list.filter(function (e) { return e.alive; });
+          var pts = es.map(function (e) { return proj(e.x, 0.6, e.z); });
+          var onScreen = pts.filter(function (q) { return q[0] > 0 && q[0] < 1080 && q[1] > 0 && q[1] < 1920; });
+          return {
+            player: proj(p.x, 1.0, p.z),
+            boss: g.boss && g.boss.alive ? proj(g.boss.x, 2.2, g.boss.z) : null,
+            enemies: es.length,
+            onScreen: onScreen.length,
+          };
+        };
+
+        /** Drop every enemy, for the boss shot. */
+        window.__clearEnemies = function () {
+          window.__game.enemies.clear();
+          return window.__game.enemies.list.length;
+        };
+
+        /**
+         * Pose the Warden: jump the clock to 9:00, spawn it, hold it at a fixed
+         * spot near the player, then run until its slam warning ring is on the
+         * floor so the frame shows the attack, not just the boss.
+         */
+        window.__poseBoss = function (dx, dz) {
+          var g = window.__game;
+          var p = g.player;
+          g.enemies.clear();
+          g.gems.list.length = 0;
+          p.takeDamage = function () { return false; }; // pose only; keeps the HP text honest
+          p.hp = Math.round(p.maxHp * 0.72);
+          g.time = 539.4;
+          g.bossWarned = true;
+          window.__step(0.8);
+
+          if (!g.boss || !g.boss.alive) return { err: 'boss did not spawn', report: window.__report() };
+
+          var bx = p.x + (dx == null ? 2.2 : dx);
+          var bz = p.z + (dz == null ? -7.0 : dz);
+          g.boss.x = bx;
+          g.boss.z = bz;
+
+          // Stand still so the camera settles, and keep the boss where it was
+          // posed instead of letting it walk into the lens.
+          g.input.move = function () { return { x: 0, z: 0 }; };
+          window.__poseCrowd(9, 9.5, 14.5, 0.55);
+
+          // Let the crowd settle for a moment. Kills here can still trigger a
+          // level-up; a real player would tap a card, so resolve it quietly.
+          for (var i = 0; i < 90; i++) {
+            window.__hold = false;
+            window.__origUpdate(1 / 60);
+            window.__hold = true;
+            if (g.boss && g.boss.alive) {
+              g.boss.x = bx;
+              g.boss.z = bz;
+            }
+            if (g.state === 'levelup') {
+              g.screens.hide();
+              g.currentChoices = [];
+              g.pendingLevels = 0;
+              g.state = 'playing';
+              g.input.enabled = true;
+            }
+          }
+
+          // The slam warning ring is drawn only when the boss decides to slam,
+          // which is timing-dependent. Draw the same effect by hand, then let it
+          // expand most of the way so the frame shows the wind-up clearly.
+          if (g.boss && g.boss.alive) g.onBossTelegraph(bx, bz, 6.8, 1.25);
+          for (var j = 0; j < 34; j++) {
+            window.__hold = false;
+            window.__origUpdate(1 / 60);
+            window.__hold = true;
+            if (g.boss && g.boss.alive) {
+              g.boss.x = bx;
+              g.boss.z = bz;
+            }
+            if (g.state === 'levelup') {
+              g.screens.hide();
+              g.currentChoices = [];
+              g.pendingLevels = 0;
+              g.state = 'playing';
+              g.input.enabled = true;
+            }
+          }
+
+          window.__hold = true;
+          if (g.boss && g.boss.alive) {
+            g.boss.hp = Math.round(g.boss.maxHp * 0.62);
+            g.hud.setBoss(g.boss.hp, g.boss.maxHp);
+          }
+          return { screen: window.__screen(), report: window.__report() };
+        };
+
+        /** Freeze the sim and force one render of whatever is on screen now. */        window.__freeze = function () {
+          window.__hold = true;
+          var g = window.__game;
+          window.__origUpdate(0); // flush camera to the player's current spot
+          return window.__report();
+        };
+      })();
+    </script>
+  </body>
+</html>

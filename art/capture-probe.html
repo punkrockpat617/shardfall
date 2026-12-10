@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>capture probe</title>
+    <style>
+      html, body { margin: 0; padding: 0; background: #05070f; }
+      #stage { width: 360px; height: 640px; position: relative; background: #0a1220; }
+      .band { position: absolute; left: 0; right: 0; height: 40px; }
+      #a { top: 60px; background: #2ee6ff; }
+      #b { top: 300px; background: #ff4fd8; }
+      #c { top: 580px; background: #7dffcb; }
+      h1 { position: absolute; top: 20px; left: 12px; font: 700 34px/1 "Consolas", monospace; color: #fff; letter-spacing: 2px; }
+      p { position: absolute; top: 350px; left: 12px; font: 14px/1.4 "Consolas", monospace; color: #e8fbff; width: 320px; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <h1>SHARDFALL</h1>
+      <div class="band" id="a"></div>
+      <p>Probe text for sharpness. If this line is legible at 2x or 3x it means the capture is being supersampled rather than blurrily upscaled.</p>
+      <div class="band" id="b"></div>
+      <div class="band" id="c"></div>
+    </div>
+  </body>
+</html>

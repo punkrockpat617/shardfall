@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shardfall — feature graphic 1024×500</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 1024px;
+        height: 500px;
+        overflow: hidden;
+        background: #05070f;
+      }
+      #stage {
+        position: relative;
+        width: 1024px;
+        height: 500px;
+        overflow: hidden;
+        font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+      }
+      canvas {
+        display: block;
+        width: 1024px;
+        height: 500px;
+      }
+      /* left scrim so the wordmark stays legible over the scene */
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(78% 92% at 22% 82%, rgba(5, 7, 15, 0.94) 0%, rgba(5, 7, 15, 0.7) 42%, rgba(5, 7, 15, 0) 74%),
+          linear-gradient(90deg, rgba(5, 7, 15, 0.9) 0%, rgba(5, 7, 15, 0.66) 24%, rgba(5, 7, 15, 0.16) 46%, rgba(5, 7, 15, 0) 62%),
+          radial-gradient(120% 90% at 78% 42%, rgba(46, 230, 255, 0.12), rgba(5, 7, 15, 0) 62%);
+        pointer-events: none;
+      }
+      .vignette {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(130% 120% at 62% 46%, rgba(5, 7, 15, 0) 42%, rgba(5, 7, 15, 0.55) 78%, rgba(5, 7, 15, 0.9) 100%);
+        pointer-events: none;
+      }
+      .copy {
+        position: absolute;
+        left: 56px;
+        bottom: 62px;
+        color: #e8fbff;
+        pointer-events: none;
+      }
+      .overline {
+        font-size: 12px;
+        letter-spacing: 5px;
+        text-transform: uppercase;
+        color: #2ee6ff;
+        opacity: 0.85;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 78px;
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: 4px;
+        background: linear-gradient(180deg, #ffffff 0%, #bff4ff 42%, #2ee6ff 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 0 18px rgba(46, 230, 255, 0.55)) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
+      }
+      .rule {
+        width: 92px;
+        height: 3px;
+        margin: 20px 0 18px;
+        background: linear-gradient(90deg, #2ee6ff, #7dffcb);
+        box-shadow: 0 0 14px rgba(46, 230, 255, 0.6);
+      }
+      .tag {
+        margin: 0;
+        font-size: 15px;
+        letter-spacing: 3px;
+        color: #9fc3d8;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="c"></canvas>
+      <div class="scrim"></div>
+      <div class="vignette"></div>
+      <div class="copy">
+        <div class="overline">Auto-shooter roguelike</div>
+        <h1>SHARDFALL</h1>
+        <div class="rule"></div>
+        <p class="tag">Ten minutes. One shard.</p>
+      </div>
+    </div>
+    <script type="module" src="./feature-graphic.ts"></script>
+  </body>
+</html>

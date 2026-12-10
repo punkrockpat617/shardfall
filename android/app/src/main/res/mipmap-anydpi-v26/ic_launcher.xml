@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Both layers are already 108dp full-bleed canvases: the background is a solid
+  #05070F and the foreground holds the tile plus the shard inside the safe
+  zone. Wrapping them in <inset> shrank the artwork to 66% and left a
+  transparent ring that the launcher filled with its own theme colour, so the
+  drawables are referenced directly.
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background>
-        <inset android:drawable="@mipmap/ic_launcher_background" android:inset="16.7%" />
-    </background>
-    <foreground>
-        <inset android:drawable="@mipmap/ic_launcher_foreground" android:inset="16.7%" />
-    </foreground>
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
 </adaptive-icon>
